@@ -3,6 +3,18 @@
 What changed in each version, for the people who run a server. What a version promises is in
 [VERSIONS.md](VERSIONS.md).
 
+## 0.24.0
+
+**Upgrading from 0.23.** Take this version's image, or take it from the dashboard where an
+updater runs. The database is not changed, and deployed agents carry over. The API does not
+change.
+
+- **Added:** what a subagent's `create` returns can name the model account the subagent is
+  given, by its name or its ID: one of the subagent's provider's. Without one, it is given as
+  before: its spawner's account, when the two agents are of one provider, or else the
+  provider's default. A name that is no account's, or an account of another provider, creates
+  nothing, and the model is told why. It needs the SDK of this version.
+
 ## 0.23.0
 
 **Upgrading from 0.22.** Take this version's image, or take it from the dashboard where an
