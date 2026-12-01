@@ -1,8 +1,8 @@
 # Landing
 
 The public landing site for Acentric: plain HTML and CSS in `site/`, no framework and no build. It
-has two pages, Home (`/`) and About (`/about`). The header has the mark on the left, Home and About
-on the right; on phones the links move into a menu.
+has two pages, Home (`/`) and About (`/about`). The header has the mark on the left, linking to Home,
+and About on the right; on phones About moves into a menu.
 
 The design, fonts and images come from `apps/landing` in
 [acentricai/acentric-monorepo](https://github.com/acentricai/acentric-monorepo).
