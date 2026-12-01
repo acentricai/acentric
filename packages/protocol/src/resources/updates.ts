@@ -1,6 +1,6 @@
 // The server's version, and the versions after it: what GitHub's releases of the engine say, as
-// the server last asked them, with each one's notes. Which to take next follows VERSIONS.md: a
-// patch, or the next minor, never past it.
+// the server last asked them, with each one's notes. Which to take next follows
+// docs/self-hosting/versions.md: a patch, or the next minor, never past it.
 
 import { z } from 'zod';
 

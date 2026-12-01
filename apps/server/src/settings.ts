@@ -23,7 +23,7 @@
 //   ACENTRIC_CODE_PROCESSES how many processes agents' code runs in. 2 without it
 //   ACENTRIC_MAX_TURNS      how many actors are in a turn at once: the rest wait their turn, in
 //                           order. 1000 without it, what a machine of 2 vCPU and 4 GB takes, as
-//                           measured (LIMITS.md)
+//                           measured (docs/self-hosting/limits.md)
 //   ACENTRIC_BACKUP_DIR     the folder the server's own backups go in: <ACENTRIC_DATA>/backups
 //                           without it, which is on the same disk as what it backs up. Another
 //                           disk's is what survives losing that one

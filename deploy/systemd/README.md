@@ -50,7 +50,7 @@ of 40 MB.
 ## Backups
 
 The server backs itself up every day, and before an upgrade, into the volume `acentric-backups`
-([BACKUPS.md](../../BACKUPS.md)). A backup to copy elsewhere (`podman` for `docker` with the
+([backups.md](../../docs/self-hosting/backups.md)). A backup to copy elsewhere (`podman` for `docker` with the
 Quadlet):
 
 ```sh
@@ -58,7 +58,7 @@ sudo docker exec acentric acentric-server backup > "acentric-$(date -u +%F).tar"
 ```
 
 With `ACENTRIC_BACKUP_URL` and what reaches the bucket in `/etc/acentric/acentric.env`, each is
-copied to a bucket as well ([BACKUPS.md](../../BACKUPS.md#a-bucket)), and one there is put back
+copied to a bucket as well ([backups.md](../../docs/self-hosting/backups.md#a-bucket)), and one there is put back
 by its `s3://` URL in place of `< file`.
 
 To put one back, with the service stopped:
@@ -75,7 +75,7 @@ sudo systemctl start acentric
 ## Upgrading
 
 Read the new version's notes in [CHANGELOG.md](../../CHANGELOG.md), and which versions it goes
-to at once ([VERSIONS.md](../../VERSIONS.md#from-which-version-to-which)). When its notes say
+to at once ([versions.md](../../docs/self-hosting/versions.md#from-which-version-to-which)). When its notes say
 this recipe changed, install its files from its tag again, keeping `/etc/acentric`. Then set the
 new version, `ACENTRIC_VERSION` in `/etc/acentric/acentric.env` for Docker, or `Image=` in
 `acentric.container` for Podman (and `sudo systemctl daemon-reload`), and:
@@ -89,7 +89,7 @@ sudo journalctl -u acentric -f
 A version that changes the database backs it up first, then changes it: its log says each, and
 the server answers 503 meanwhile. It is done at `acentric-server <version> listening`, when
 `curl -s 127.0.0.1:4000/health` answers `"ok":true` with the new version. [What an upgrade
-looks like](../../VERSIONS.md#what-an-upgrade-looks-like) says what it writes, and how long it
+looks like](../../docs/self-hosting/versions.md#what-an-upgrade-looks-like) says what it writes, and how long it
 takes.
 
 To go back, put back the backup it took before it changed the database, with the version you

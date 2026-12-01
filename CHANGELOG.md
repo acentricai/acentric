@@ -1,7 +1,7 @@
 # Changelog
 
 What changed in each version, for the people who run a server. What a version promises is in
-[VERSIONS.md](VERSIONS.md).
+[versions.md](docs/self-hosting/versions.md).
 
 ## 0.24.0
 
@@ -52,7 +52,7 @@ changes, and deployed agents carry over. The API only adds.
 - **Added:** each conversation on Claude has a Claude Code process, stopped after
   `ACENTRIC_CLAUDE_IDLE` (2 minutes) with nothing to do, also while the engine runs its tools,
   and resumed at its next call from what the server keeps of it, as after a restart. At most
-  `ACENTRIC_CLAUDE_SESSIONS` are kept at once ([LIMITS.md](LIMITS.md)).
+  `ACENTRIC_CLAUDE_SESSIONS` are kept at once ([limits.md](docs/self-hosting/limits.md)).
 - **Added:** `GET /v1/model-providers` lists the model providers the server has, and how the
   accounts of each are made. The dashboard offers only those.
 - **Known:** Claude Code adds to what the model is sent the email of the Claude account and a
@@ -277,7 +277,7 @@ nothing is deployed again. Two of the fixes change what a server does:
   agents' code may reach now.
 - **Fixed:** what a server holds in memory had no end: actors only read, the code of every
   deployment ever called, every email a sign-in failed with, and every SQL statement made. Each
-  has a number now ([LIMITS.md](LIMITS.md)).
+  has a number now ([limits.md](docs/self-hosting/limits.md)).
 - **Fixed:** with `ACENTRIC_BACKUP_EVERY` past 24 days, the server took backups one after
   another. A backup now checks that the data's disk has room for the copy of the database it
   makes there, where only the backups' disk was checked.
@@ -312,7 +312,7 @@ carry over; nothing is deployed again. Before you start the new version:
   took 100. On a machine smaller than 2 vCPU and 4 GB, set it lower.
 - **A new server's first key** is in `/data/first-admin-key`, not its log.
 
-Then upgrade as the recipe's README says ([VERSIONS.md](VERSIONS.md#what-an-upgrade-looks-like)).
+Then upgrade as the recipe's README says ([versions.md](docs/self-hosting/versions.md#what-an-upgrade-looks-like)).
 
 - **Upgrades, tested.** CI upgrades the last release's server to each commit of `main`, on
   data it filled, and goes back again; a release does it before anything is pushed. Every
@@ -329,7 +329,7 @@ Then upgrade as the recipe's README says ([VERSIONS.md](VERSIONS.md#what-an-upgr
   `/data/first-admin-key`, for its user alone, in place of printing it.
 - **Changing the secrets key.** `acentric-server reseal` seals everything again with the
   current key, and the server says, as it starts, what is still sealed with an old one
-  ([SECRETS.md](SECRETS.md)).
+  ([secrets.md](docs/self-hosting/secrets.md)).
 - **Logs.** A line for each request (route, status, how long, whose), each turn that ended,
   and each call of a model that failed; what failed, with its context and stack. As text, or
   as JSON with `ACENTRIC_LOG_FORMAT=json`; `ACENTRIC_LOG_LEVEL` for more or less.
@@ -341,18 +341,18 @@ Then upgrade as the recipe's README says ([VERSIONS.md](VERSIONS.md#what-an-upgr
   more). Quiet connections are kept 65 seconds, past what is in front keeps them.
 - **How many turns at once.** `ACENTRIC_MAX_TURNS` is how many actors are in a turn at once:
   1,000 without it, where it was 100 and not a setting. Measured, 100 held a server back at a
-  tenth of what it could do, and a machine of 2 vCPU and 4 GB takes 1,000. [LIMITS.md](LIMITS.md) has what was measured, and how large a machine to
+  tenth of what it could do, and a machine of 2 vCPU and 4 GB takes 1,000. [limits.md](docs/self-hosting/limits.md) has what was measured, and how large a machine to
   run. The metrics say turns running and waiting, actors in memory, and the server's CPU.
 - **Deleting an actor.** An archived actor, with its subagents and their conversations, is
   deleted with `DELETE /v1/actors/{actor}`, `acentric actors delete <actor> --yes`, or the
   dashboard; what it cost stays in the usage.
 - **Old data removed.** Expired sessions and links always; archived actors, the audit log
   and usage past `ACENTRIC_RETAIN_ARCHIVED`, `ACENTRIC_RETAIN_AUDIT` and
-  `ACENTRIC_RETAIN_USAGE`, when they are set ([DATA.md](DATA.md)). A new database gives back to
+  `ACENTRIC_RETAIN_USAGE`, when they are set ([data.md](docs/self-hosting/data.md)). A new database gives back to
   the disk what is removed; `acentric-server compact` has one made before do so.
 - **A guide to running a server.** [deploy/README.md](deploy/README.md) goes from which
   recipe, through what to have before it starts and its first start, to what to watch and do
-  while it runs. [SETTINGS.md](SETTINGS.md) has every setting. [VERSIONS.md](VERSIONS.md) says
+  while it runs. [settings.md](docs/self-hosting/settings.md) has every setting. [versions.md](docs/self-hosting/versions.md) says
   which versions go to which at once and what an upgrade looks like as it goes, and each
   recipe has how to upgrade it and go back.
 - **Fixed:** deleting an agent left its actors' machine commands in the database.

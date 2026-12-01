@@ -2,7 +2,7 @@
 // few hours while someone looks, and now when asked to, but not more than once a minute. What is
 // sent is the request alone, with no word of this server but its version in the user agent.
 // ACENTRIC_UPDATE_CHECK=off asks nothing. Taking a version is not done here: whoever runs the
-// server does that, as VERSIONS.md says.
+// server does that, as docs/self-hosting/versions.md says.
 
 import type { Release, Updater, Updates } from '@acentric/protocol';
 
@@ -27,8 +27,8 @@ const compare = (a: Version, b: Version): number => a[0] - b[0] || a[1] - b[1] |
 
 /**
  * The version to take next from `current`, of those newer: the newest patch of the next minor,
- * or of this one when there is no next minor yet. A minor is not passed: VERSIONS.md promises
- * deployed agents and machines' daemons one version back.
+ * or of this one when there is no next minor yet. A minor is not passed:
+ * docs/self-hosting/versions.md promises deployed agents and machines' daemons one version back.
  */
 export function nextOf(current: string, newer: readonly string[]): string | null {
   const at = versionOf(current);

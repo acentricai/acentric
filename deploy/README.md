@@ -22,7 +22,7 @@ an older server does not have: for 0.15.0, take them from its tag (`git checkout
 
 **A machine** of 2 vCPU and 4 GB takes about 1,000 actors in a turn at once, and a disk of
 20 GB to start, with room for backups beside it. A server is not run as more than one: one that
-outgrows its machine is given a larger one, or a faster disk ([LIMITS.md](../LIMITS.md)).
+outgrows its machine is given a larger one, or a faster disk ([limits.md](../docs/self-hosting/limits.md)).
 
 [sandbox](sandbox/) is not a way to run the server: it is what sandboxes at Docker and Boat are
 made from.
@@ -35,11 +35,11 @@ made from.
 - **The secrets key,** 32 random bytes (`openssl rand -hex 32`), and **the admin key**, an API key
   that may do everything (`openssl rand -hex 24`). Each recipe says where they go: files the
   server reads. Keep a copy of the secrets key somewhere other than the server: without it, the
-  secrets in a backup do not open ([SECRETS.md](../SECRETS.md)).
+  secrets in a backup do not open ([secrets.md](../docs/self-hosting/secrets.md)).
 - **A bucket for backups,** at S3 or a store that speaks its API, so that they are somewhere
   other than the server's disk: `ACENTRIC_BACKUP_URL`, and a key or role that may write there
-  ([BACKUPS.md](../BACKUPS.md#a-bucket)). The AWS recipe makes its own.
-- **The settings** the recipe does not set, if any: [SETTINGS.md](../SETTINGS.md) has every one.
+  ([backups.md](../docs/self-hosting/backups.md#a-bucket)). The AWS recipe makes its own.
+- **The settings** the recipe does not set, if any: [settings.md](../docs/self-hosting/settings.md) has every one.
 
 ## 3. Its first start
 
@@ -49,8 +49,8 @@ made from.
    the server sends no email.
 3. Install the `acentric` command from the server (`curl -fsSL <url>/install-cli.sh | sh`),
    `acentric login` with the admin key, and add a model account
-   (`acentric accounts add <provider> <name>`): the [README](../README.md#using-it) goes on from
-   there.
+   (`acentric accounts add <provider> <name>`): the [quickstart](../docs/guides/quickstart.md#3-make-and-deploy-an-agent)
+   goes on from there.
 4. Check its backups: the Backups section of the dashboard's Settings says where they go and
    whether the bucket is reached. **Back up now** takes one.
 
@@ -67,20 +67,20 @@ With no admin key, a server makes one as it first starts and writes it to
     `acentric_backup_failures_total` going up;
   - the disk of `/data` or of the backups filling (`acentric_database_bytes` says how the
     database grows);
-  - `acentric_turns_waiting` above 0 for long, at the server's limit ([LIMITS.md](../LIMITS.md#when-a-server-is-at-its-limit)).
+  - `acentric_turns_waiting` above 0 for long, at the server's limit ([limits.md](../docs/self-hosting/limits.md#when-a-server-is-at-its-limit)).
 
   Its log is a line for each request and each turn, and for what failed, with no secret in any:
   text, or JSON with `ACENTRIC_LOG_FORMAT=json`.
 
 - **Check a backup now and then,** by putting one back on a server of its own, or with
-  `acentric-server check-backup`. Its recipe's README says how ([BACKUPS.md](../BACKUPS.md)).
+  `acentric-server check-backup`. Its recipe's README says how ([backups.md](../docs/self-hosting/backups.md)).
 - **Upgrade on purpose.** Run an exact version. Read each version's notes in
   [CHANGELOG.md](../CHANGELOG.md), which versions go to which at once, and what an upgrade looks
-  like as it goes ([VERSIONS.md](../VERSIONS.md)); each recipe's README has an Upgrading section,
+  like as it goes ([versions.md](../docs/self-hosting/versions.md)); each recipe's README has an Upgrading section,
   with going back.
 - **Decide what is kept.** Everything is kept until it is deleted, or until `ACENTRIC_RETAIN_*`
-  say how long, and removed data stays in older backups ([DATA.md](../DATA.md)).
-- **Change a key** when one may have been seen: [SECRETS.md](../SECRETS.md) says how, for each.
+  say how long, and removed data stays in older backups ([data.md](../docs/self-hosting/data.md)).
+- **Change a key** when one may have been seen: [secrets.md](../docs/self-hosting/secrets.md) says how, for each.
 
 ## What every recipe is careful of
 

@@ -20,7 +20,7 @@ Each is given in a file in place of the environment, by its path in `<name>_FILE
 (`ACENTRIC_SECRET_KEY_FILE` and the like), as Docker's and Kubernetes' secrets are: what is in
 the file is the value. Not both. A file is better: a process's environment is seen by more
 than its files are (`docker inspect`, `kubectl describe` where it is written in the pod,
-`/proc/<pid>/environ`). Every recipe in [deploy/](deploy/) gives them as files. The processes
+`/proc/<pid>/environ`). Every recipe in [deploy/](../../deploy/) gives them as files. The processes
 agents' code runs in are given no environment of the server's at all.
 
 ## With no admin key
@@ -53,7 +53,7 @@ one is made each time a server with no person starts, and it is nothing once use
    given.
 
 A backup says which keys sealed what is in it, so a backup from before the change needs the
-old key to be put back ([BACKUPS.md](BACKUPS.md)). Keep the old key as long as you keep such
+old key to be put back ([backups.md](backups.md)). Keep the old key as long as you keep such
 backups.
 
 ## Changing the admin key

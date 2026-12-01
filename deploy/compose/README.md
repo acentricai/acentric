@@ -41,7 +41,7 @@ link that makes the first person, the owner. `acentric login` asks for the key i
 ## Backups
 
 The server backs itself up every day, and before an upgrade, into the volume `acentric_backups`
-([BACKUPS.md](../../BACKUPS.md)). Have them copied off this machine as well: set
+([backups.md](../../docs/self-hosting/backups.md)). Have them copied off this machine as well: set
 `ACENTRIC_BACKUP_URL` in `.env` to a bucket, with what reaches it beside it (`.env.example` has
 them), and each is copied there too. Or copy one off yourself, for instance from a cron job:
 
@@ -64,7 +64,7 @@ One in the bucket is put back by its URL, in place of `< file`:
 ## Upgrading
 
 Read the new version's notes in [CHANGELOG.md](../../CHANGELOG.md), and which versions it goes
-to at once ([VERSIONS.md](../../VERSIONS.md#from-which-version-to-which)). When its notes say
+to at once ([versions.md](../../docs/self-hosting/versions.md#from-which-version-to-which)). When its notes say
 this recipe changed, take this folder from its tag, keeping `.env` and `secrets/`. Then set the
 new `ACENTRIC_VERSION` in `.env`, and:
 
@@ -77,7 +77,7 @@ docker compose logs -f server
 A version that changes the database backs it up first, then changes it: its log says each, and
 Caddy answers 503 meanwhile. It is done at `acentric-server <version> listening`, and
 `docker compose ps` has the server healthy again. [What an upgrade looks
-like](../../VERSIONS.md#what-an-upgrade-looks-like) says what it writes, and how long it takes.
+like](../../docs/self-hosting/versions.md#what-an-upgrade-looks-like) says what it writes, and how long it takes.
 
 ### From the dashboard
 

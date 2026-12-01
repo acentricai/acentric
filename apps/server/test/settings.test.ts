@@ -339,16 +339,19 @@ describe('a server’s settings', () => {
   });
 });
 
-describe('SETTINGS.md', () => {
+describe('docs/self-hosting/settings.md', () => {
   const source = readFileSync(new URL('../src/settings.ts', import.meta.url), 'utf8');
-  const doc = readFileSync(new URL('../../../SETTINGS.md', import.meta.url), 'utf8');
+  const doc = readFileSync(
+    new URL('../../../docs/self-hosting/settings.md', import.meta.url),
+    'utf8',
+  );
   /** The settings the server reads: each name it is asked for by. */
   const read = new Set(
     [...source.matchAll(/(?:given|secret|list|wholeNumber|keptFor)\('(ACENTRIC_[A-Z_]+)'/g)].map(
       (match) => match[1],
     ),
   );
-  /** The settings SETTINGS.md has a row of. */
+  /** The settings docs/self-hosting/settings.md has a row of. */
   const listed = new Set([...doc.matchAll(/^\| `(ACENTRIC_[A-Z_]+)`/gm)].map((match) => match[1]));
 
   it('has a row for every setting the server reads', () => {

@@ -1,7 +1,8 @@
-# acentric
+# The `acentric` command
 
 The command for building agents against an engine: sign in to it, start a project, deploy, and
-run what was deployed.
+run what was deployed. [The quickstart](../guides/quickstart.md) walks through it; this is every
+command.
 
 ```sh
 curl -fsSL https://<engine>/install-cli.sh | sh   # installs it from your engine
@@ -80,12 +81,3 @@ there to answer: in a script or in CI it says nothing, and `acentric update` is 
 
 The engine's version is the one to have, whichever is newer. With two engines of different
 versions, the command is updated to the one it is used with.
-
-## Building
-
-`pnpm build`, at the root of the repository, makes `dist/acentric.mjs`: the command as one
-file. A server that is told its folder (`ACENTRIC_DOWNLOADS`) hands it out at `/acentric.mjs`,
-with `install.sh` as `/install-cli.sh`. The server's image does.
-
-Before that, `scripts/vendor.ts` makes `src/vendored.ts`, the agent package as `init` writes
-it, from `packages/agent` and `packages/protocol`.
