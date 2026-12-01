@@ -3,6 +3,20 @@
 What changed in each version, for the people who run a server. What a version promises is in
 [VERSIONS.md](VERSIONS.md).
 
+## 0.23.0
+
+**Upgrading from 0.22.** Take this version's image, or take it from the dashboard where an
+updater runs. The database is not changed, and deployed agents carry over. The API only adds.
+
+- **Added:** a subagent an agent lists can have a `name` of its own: what the model calls it
+  in `spawn_agent`. Its `id` stays the agent an actor of it is of, so one deployed agent can
+  be listed more than once, each created by its own `create`, on another model or with other
+  reasoning or configuration. Names are needed only with the SDK of this version; without one,
+  a subagent is called by its agent's name, as before.
+- **Added:** each of an agent's `subagents` in the API has its `name` beside its `agent`. One
+  deployed before this version has none, and is called by its `agent`. The dashboard shows a
+  subagent's name, with its agent beside it when they differ.
+
 ## 0.22.0
 
 **Upgrading from 0.21.** Take this version's image, or take it from the dashboard where an
