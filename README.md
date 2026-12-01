@@ -123,17 +123,17 @@ the command and the machine program from their server, and `@acentric/agent` in 
 
 Which package may depend on which is written down in `boundaries.json`, and checked.
 
-## Working on it
+## Development
 
-It needs Node 24 or newer, pnpm, and Rust for the daemon (`rust-toolchain.toml` says which).
+Use Node 24 or newer and the pnpm version pinned in [package.json](package.json).
 
 ```sh
 pnpm install
-pnpm check        # formatting, lint, boundaries, build and tests
-pnpm check:rust   # the same for the daemon
+pnpm test # builds, then runs Vitest
 ```
 
-[CONTRIBUTING.md](CONTRIBUTING.md) has the rest.
+`pnpm check` runs the TypeScript checks used in CI. For the daemon, run `pnpm check:rust`
+with Rust installed. [CONTRIBUTING.md](CONTRIBUTING.md) has the rest.
 
 ## Security
 
