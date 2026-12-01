@@ -23,6 +23,7 @@ import type {
   SystemMessage,
   UserMessage,
 } from '@acentric/protocol';
+import { subagentName } from '@acentric/protocol';
 
 import {
   ActorArchived,
@@ -138,7 +139,7 @@ export function subagentTools(host: SubagentsHost): OwnTool[] {
             subagent.schema === undefined
               ? ''
               : `\n  params: ${schemaToType(subagent.schema as CodemodeJsonSchema).replaceAll('\n', '\n  ')}`;
-          return `- ${subagent.agent}: ${subagent.description}${params}`;
+          return `- ${subagentName(subagent)}: ${subagent.description}${params}`;
         }),
       ].join('\n');
     },
@@ -148,12 +149,14 @@ export function subagentTools(host: SubagentsHost): OwnTool[] {
       const unknown = Object.keys(rest)[0];
       if (unknown !== undefined) return failed(`${unknown} is not known`);
       const listed = subagentsOf(definition);
-      const subagent = listed.find((one) => one.agent === asked);
+      const subagent = listed.find((one) => subagentName(one) === asked);
       if (subagent === undefined) {
         return failed(
-          `There is no agent ${String(asked)} for you to create one of. There ${listed.length === 1 ? 'is' : 'are'}: ${listed.map((one) => one.agent).join(', ')}`,
+          `There is no agent ${String(asked)} for you to create one of. There ${listed.length === 1 ? 'is' : 'are'}: ${listed.map(subagentName).join(', ')}`,
         );
       }
+      // What the model calls it, which its agent's code knows it by too.
+      const kind = subagentName(subagent);
       if (typeof name !== 'string' || !NAME.test(name)) {
         return failed('name is 1 to 64 letters, digits, _ or -, starting with a letter or a digit');
       }
@@ -167,7 +170,7 @@ export function subagentTools(host: SubagentsHost): OwnTool[] {
         return failed('params is an object');
       }
       const created = (id: string): string =>
-        `Created ${name}, one of ${subagent.agent} (${id}). It is idle until it is sent a message.`;
+        `Created ${name}, one of ${kind} (${id}). It is idle until it is sent a message.`;
       const taken = failed(
         `You have a subagent ${name} already. Send it a message with message_agent.`,
       );
@@ -181,18 +184,14 @@ export function subagentTools(host: SubagentsHost): OwnTool[] {
       // What it is created with is the spawning agent's to say.
       let made: Spawned = {};
       if (subagent.creates || params !== undefined) {
-        const answer = await host.call(
-          actor,
-          `subagents.${subagent.agent}.create`,
-          (params ?? {}) as Json,
-        );
+        const answer = await host.call(actor, `subagents.${kind}.create`, (params ?? {}) as Json);
         if (!answer.ok) {
           if (answer.kind === 'invalid') {
             const issues = answer.issues.map((issue) => issuesText([issue]));
-            return failed(`The params of ${subagent.agent} are not valid:\n${issues.join('\n')}`);
+            return failed(`The params of ${kind} are not valid:\n${issues.join('\n')}`);
           }
           const why = answer.kind === 'lost' ? answer.reason : answer.error.message;
-          return failed(`${subagent.agent} could not be created: ${why}`);
+          return failed(`${kind} could not be created: ${why}`);
         }
         made = answer.value as Spawned;
       }
@@ -237,11 +236,11 @@ export function subagentTools(host: SubagentsHost): OwnTool[] {
         if (error instanceof InvalidConfiguration && error.issues !== undefined) {
           const issues = error.issues.map((issue) => issuesText([issue]));
           return failed(
-            `${subagent.agent} could not be created: its configuration is not valid:\n${issues.join('\n')}`,
+            `${kind} could not be created: its configuration is not valid:\n${issues.join('\n')}`,
           );
         }
         if (error instanceof EngineError || error instanceof NameTaken) {
-          return failed(`${subagent.agent} could not be created: ${error.message}`);
+          return failed(`${kind} could not be created: ${error.message}`);
         }
         throw error;
       }

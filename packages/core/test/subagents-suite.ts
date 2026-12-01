@@ -86,9 +86,17 @@ export function subagentsSuite(name: string, open: () => Promise<Store>): void {
                     },
                   },
                   { agent: 'nowhere', description: 'Is not deployed.', creates: false },
+                  // The agent plain again, under a name of its own and created another way.
+                  {
+                    name: 'careful',
+                    agent: 'plain',
+                    description: 'Reviews with care.',
+                    creates: true,
+                  },
                 ],
               },
               functions: {
+                'subagents.careful.create': () => ({ reasoning: 'max' }),
                 'subagents.plain.create':
                   code.create ??
                   ((args) => ({
@@ -189,6 +197,7 @@ export function subagentsSuite(name: string, open: () => Promise<Store>): void {
             '    strict: boolean;',
             '  }',
             '- nowhere: Is not deployed.',
+            '- careful: Reviews with care.',
           ].join('\n'),
         );
         expect(tools.find((tool) => tool.name === 'message_agent')?.description).toBe(
@@ -382,11 +391,30 @@ export function subagentsSuite(name: string, open: () => Promise<Store>): void {
         ).toEqual([]);
       });
 
+      it('is of the agent its name is listed with, created as the code says under that name', async () => {
+        const made = await setup({
+          [LEAD]: [spawn('c1', { agent: 'careful', name: 'deep' }), tell('c2', 'deep', 'Look.')],
+        });
+        await made.say('Review with care.');
+        await quiet(made);
+        const plain = await made.one.it.findAgent('plain');
+        const deep = await child(made, 'deep');
+        expect(deep).toMatchObject({ agent: plain?.id, reasoning: 'max' });
+        expect(made.one.executor.made.map((call) => call.path)).toContain(
+          'subagents.careful.create',
+        );
+        expect((await results(made.actor.id))[0]?.text).toBe(
+          `Created deep, one of careful (${deep.id}). It is idle until it is sent a message.`,
+        );
+        // It is the agent plain at work, sent what was said.
+        expect(made.sent.some((step) => step.instructions.endsWith(PLAIN))).toBe(true);
+      });
+
       it('is not created for what cannot be: the answer says what is wrong', async () => {
         const refused: readonly (readonly [{ [name: string]: Json }, string])[] = [
           [
             { agent: 'stranger', name: 'a' },
-            'There is no agent stranger for you to create one of. There are: helper, plain, nowhere',
+            'There is no agent stranger for you to create one of. There are: helper, plain, nowhere, careful',
           ],
           [
             { agent: 'helper', name: 'two words' },

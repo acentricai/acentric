@@ -1,5 +1,6 @@
 // An agent this agent's actors may spawn. It is named by its ID: it is deployed by itself,
-// and is not part of this agent's code.
+// and is not part of this agent's code. The model knows it by `name`, which is its ID unless
+// said: so one deployed agent can be listed more than once, each created with other params.
 //
 // What an actor of it is created with is this agent's to say, in `params`: `schema` is what
 // the model fills in when it spawns one, and `create` turns that, and what is known of the
@@ -59,6 +60,11 @@ export type Subagent<
 > = {
   /** The ID of the agent to spawn. */
   readonly id: string;
+  /**
+   * What the model calls it when it spawns one. Left out, its ID. No two of an agent's
+   * subagents have the same name, but any number can be of the same ID.
+   */
+  readonly name?: string;
   /** What the subagent is for, for the model that decides whether to spawn it. */
   readonly description: string;
   /** Without it, one is created with nothing given: on the spawning actor's machine, with the defaults. */

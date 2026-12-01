@@ -1029,6 +1029,19 @@ describe("an agent's subagents", () => {
             },
           },
         },
+        // One agent, listed twice under names of its own, each created on another model.
+        {
+          id: 'coder',
+          name: 'opus',
+          description: 'Codes with care.',
+          params: { create: () => ({ modelId: 'claude-opus-5-5' }) },
+        },
+        {
+          id: 'coder',
+          name: 'sonnet',
+          description: 'Codes fast.',
+          params: { create: () => ({ modelId: 'claude-sonnet-5-5' }) },
+        },
       ],
     }),
   );
@@ -1041,8 +1054,9 @@ describe("an agent's subagents", () => {
     const { subagents, features } = lead.describe();
     expect(features).toEqual(['machine', 'subagents']);
     expect(subagents).toEqual([
-      { agent: 'helper', description: 'Does part of the work.', creates: false },
+      { name: 'helper', agent: 'helper', description: 'Does part of the work.', creates: false },
       {
+        name: 'reviewer',
         agent: 'reviewer',
         description: 'Reviews a change.',
         creates: true,
@@ -1052,15 +1066,18 @@ describe("an agent's subagents", () => {
           required: ['strict'],
         }) as object,
       },
-      { agent: 'apart', description: 'Works with no machine.', creates: true },
+      { name: 'apart', agent: 'apart', description: 'Works with no machine.', creates: true },
       {
+        name: 'wrong',
         agent: 'wrong',
         description: 'Is created with what no actor is.',
         creates: true,
         schema: expect.any(Object) as object,
       },
+      { name: 'opus', agent: 'coder', description: 'Codes with care.', creates: true },
+      { name: 'sonnet', agent: 'coder', description: 'Codes fast.', creates: true },
     ]);
-    expect(agentDefinitionSchema.parse(lead.describe()).subagents).toHaveLength(4);
+    expect(agentDefinitionSchema.parse(lead.describe()).subagents).toHaveLength(6);
   });
 
   it('are created with what the agent’s code says, from what the model gave and the actor that spawns', async () => {
@@ -1080,6 +1097,18 @@ describe("an agent's subagents", () => {
     // One whose agent says nothing of how is created with nothing said.
     expect(await create('helper', {})).toEqual({ ok: true, value: {} });
     expect(await create('helper', null)).toEqual({ ok: true, value: {} });
+  });
+
+  it('are created by the name they are listed under, not by their agent', async () => {
+    expect(await create('opus', {})).toEqual({ ok: true, value: { modelId: 'claude-opus-5-5' } });
+    expect(await create('sonnet', {})).toEqual({
+      ok: true,
+      value: { modelId: 'claude-sonnet-5-5' },
+    });
+    expect(await create('coder', {})).toMatchObject({
+      ok: false,
+      error: { message: 'The agent has no subagent coder' },
+    });
   });
 
   it('are not created with what their schema does not take, or by what takes nothing', async () => {
@@ -1136,6 +1165,15 @@ describe("an agent's subagents", () => {
         ],
         'The subagent a is listed twice',
       ],
+      [
+        [
+          { id: 'a', name: 'b', description: 'x' },
+          { id: 'b', description: 'y' },
+        ],
+        'The subagent b is listed twice',
+      ],
+      [[{ id: 'a', name: '', description: 'x' }], 'The name of subagents[0] is not a name'],
+      [[{ id: 'a', name: 5, description: 'x' }], 'The name of subagents[0] is not a name'],
       [[{ id: 'a', description: 'x', params: 5 }], 'params of the subagent a is not an object'],
       [
         [{ id: 'a', description: 'x', params: {} }],

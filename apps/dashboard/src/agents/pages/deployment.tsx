@@ -2,6 +2,7 @@
 // the code itself, as it was deployed, in the last.
 
 import type { AgentDefinition, DeploymentSummary } from '@acentric/protocol';
+import { subagentName } from '@acentric/protocol';
 import {
   IconAdjustmentsHorizontal,
   IconArrowsMinimize,
@@ -223,31 +224,34 @@ function Part({ tab, definition }: { tab: DeploymentTab; definition: AgentDefini
 }
 
 function Subagents({ definition }: { definition: AgentDefinition }) {
-  // A subagent is named by its agent's name: its page is found by that.
+  // A subagent's agent is named by its name: its page is found by that.
   const agents = useAgents();
   const subagents = definition.subagents ?? [];
   if (subagents.length === 0) return <None>No subagents</None>;
   return (
     <ul className="decl-list">
       {subagents.map((subagent) => {
+        const name = subagentName(subagent);
         const id = agents.data?.items.find((one) => one.name === subagent.agent)?.id;
+        const agent =
+          id === undefined ? (
+            displayText(subagent.agent)
+          ) : (
+            // In a new tab: this dialog, and the page under it, stay as they are.
+            <Link to={agentPath(id)} target="_blank" rel="noopener">
+              {displayText(subagent.agent)}
+            </Link>
+          );
+        // Called by its agent's name, it is that agent; called otherwise, it says which it is of.
         return (
           <Item
-            key={subagent.agent}
-            name={
-              id === undefined ? (
-                displayText(subagent.agent)
-              ) : (
-                // In a new tab: this dialog, and the page under it, stay as they are.
-                <Link to={agentPath(id)} target="_blank" rel="noopener">
-                  {displayText(subagent.agent)}
-                </Link>
-              )
-            }
+            key={name}
+            name={name === subagent.agent ? agent : displayText(name)}
+            marks={name === subagent.agent ? undefined : <Label>{agent}</Label>}
             text={subagent.description}
           >
             {subagent.schema !== undefined && (
-              <JsonCode value={subagent.schema} what={`${subagent.agent}'s schema`} />
+              <JsonCode value={subagent.schema} what={`${name}'s schema`} />
             )}
           </Item>
         );
