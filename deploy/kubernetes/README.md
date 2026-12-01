@@ -56,7 +56,7 @@ is in `kubectl -n acentric logs acentric-0`.
 ## Backups
 
 The server backs itself up every day, and before an upgrade, onto its volume `backups`
-([BACKUPS.md](../../BACKUPS.md)). A backup to keep outside the cluster:
+([backups.md](../../docs/self-hosting/backups.md)). A backup to keep outside the cluster:
 
 ```sh
 kubectl -n acentric exec acentric-0 -- acentric-server backup > "acentric-$(date -u +%F).tar"
@@ -67,7 +67,7 @@ To have each copied to a bucket as well, off the cluster, add `ACENTRIC_BACKUP_U
 server reaches the bucket with the pod's identity on EKS (IRSA or Pod Identity, with a
 ServiceAccount of your own), or with `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` from a
 Secret of your own, given to the container by `envFrom` in a patch; at another store, `AWS_ENDPOINT_URL_S3` too. What the key may do is
-in [BACKUPS.md](../../BACKUPS.md#a-bucket). One there is put back as below, with its
+in [backups.md](../../docs/self-hosting/backups.md#a-bucket). One there is put back as below, with its
 `s3://` URL after `restore` and no stdin.
 
 To put one back: stop the server, and run the restore in a pod of its own on the server's volume,
@@ -102,7 +102,7 @@ kubectl -n acentric scale statefulset/acentric --replicas=1
 ## Upgrading
 
 Read the new version's notes in [CHANGELOG.md](../../CHANGELOG.md), and which versions it goes
-to at once ([VERSIONS.md](../../VERSIONS.md#from-which-version-to-which)). Then set the new
+to at once ([versions.md](../../docs/self-hosting/versions.md#from-which-version-to-which)). Then set the new
 version in your `kustomization.yaml`, in the resource's `?ref=` and in `newTag` alike, so that
 the recipe and the image are of one version, and:
 
@@ -116,7 +116,7 @@ The StatefulSet stops the server, and starts the new version on its volume. A ve
 changes the database backs it up first, then changes it: its log says each. Meanwhile the pod
 is live and not ready, so the Service sends it nothing and the probes leave it be, however long
 it takes. It is done when the pod is ready, and its log says `acentric-server <version>
-listening`. [What an upgrade looks like](../../VERSIONS.md#what-an-upgrade-looks-like) says what
+listening`. [What an upgrade looks like](../../docs/self-hosting/versions.md#what-an-upgrade-looks-like) says what
 it writes, and how long it takes.
 
 To go back, put back the backup it took before it changed the database, with the version you

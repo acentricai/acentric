@@ -35,7 +35,10 @@ a pull request's checks passed with.
 
 ## How the repository is laid out
 
-- `packages/` has the libraries, and `apps/` what runs: the server, the command and the daemon.
+- `packages/` has the libraries, and `apps/` what runs: the server, the dashboard, the command
+  and the daemon. Each has a README that says what it is and where to start reading.
+- `docs/` has the documentation, and `deploy/` the recipes for running the server.
+  [Architecture](docs/internals/architecture.md) says how the parts fit.
 - A package's code is in `src`, its tests in `test`, and what it builds in `dist`.
 - TypeScript is one pnpm workspace (`pnpm-workspace.yaml`), built with project references
   (`tsconfig.json`). Rust is one Cargo workspace (`Cargo.toml`).
@@ -88,8 +91,21 @@ through the whole engine for each provider.
 
 Every package and program in the repository has one version, released together as the
 server's images. Nothing is published to npm: what people run comes from their engine. How a
-release is made is in [RELEASING.md](RELEASING.md), and what a version promises in
-[VERSIONS.md](VERSIONS.md).
+release is made is in [releasing.md](docs/internals/releasing.md), and what a version promises in
+[versions.md](docs/self-hosting/versions.md).
+
+## Docs
+
+Docs are Markdown in `docs/`, read on GitHub, in four folders: `guides/` for people who write
+agents, `self-hosting/` for people who run a server, `reference/` for the command and the API,
+and `internals/` for people who work on this repository. [docs/README.md](docs/README.md) lists
+every one: a new doc goes in it too.
+
+- A change that changes what people do changes the doc that says it, in the same pull request.
+- A setting the server reads needs a row in [settings](docs/self-hosting/settings.md):
+  `apps/server/test/settings.test.ts` fails without one.
+- Write plainly and briefly, link to the code or another doc rather than repeating it, and
+  check every command and example against a running server.
 
 ## Style
 

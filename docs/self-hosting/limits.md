@@ -2,7 +2,7 @@
 
 What one server handles, as measured, what holds it back first, and what to give it. One
 server is the whole of it: it keeps everything in one SQLite database on one disk, and two
-servers never share one ([deploy/README.md](deploy/README.md)). A server that has outgrown its
+servers never share one ([deploy/README.md](../../deploy/README.md)). A server that has outgrown its
 machine is given a larger one.
 
 ## What holds a server back, in order
@@ -84,7 +84,7 @@ the 4-vCPU one. The disk, again.
   another. The SDK and Claude Code take about 450 MB of disk, in `<ACENTRIC_DATA>/claude`.
 - **Disk:** about 7 KB of database for each turn of two calls of a model and a tool, with an
   answer of 300 tokens: some 7 GB for a million such turns, and more for longer conversations,
-  and for their images and files. [DATA.md](DATA.md) says how long it is kept, and how it is
+  and for their images and files. [data.md](data.md) says how long it is kept, and how it is
   removed.
 - **Agents' code:** a call of a deployment that is loaded took under 1 ms; loading one, 40 to
   60 ms. Two processes answered 2,000 to 3,000 calls a second. Under the loads above, nine
@@ -106,7 +106,7 @@ many actors) or for agents' code that works hard, and a faster disk for more tur
 
 ## When a server is at its limit
 
-Nothing fails: turns wait. The metrics say so ([deploy/README.md](deploy/README.md)):
+Nothing fails: turns wait. The metrics say so ([deploy/README.md](../../deploy/README.md)):
 
 - `acentric_turns_waiting` above 0 for long: turns wait for one going on to end. Raise
   `ACENTRIC_MAX_TURNS`, if the machine has room.
@@ -126,7 +126,7 @@ other than gp3, but for memory.
 `apps/server/bench/load-server.ts` starts the server as its program starts it, with a stand-in
 model in the process (`LOAD_MODEL_MS=mixed`, or a number of milliseconds), and
 `apps/server/bench/load.ts`, from another machine, sends it the load in steps and reads its
-metrics: [the files](apps/server/bench/) say how. `pnpm bench:isolates` measures agents' code
+metrics: [the files](../../apps/server/bench/) say how. `pnpm bench:isolates` measures agents' code
 alone.
 
 ## Every limit there is

@@ -1,7 +1,7 @@
 #!/bin/sh
 # An upgrade, as people make one: the server of the last release, from GHCR, on a folder of
 # data, filled through its API and with that release's own command and machine program; then
-# this version's image on the same data; then back again, as VERSIONS.md says to go back.
+# this version's image on the same data; then back again, as docs/self-hosting/versions.md says to go back.
 #
 #   NEW=ghcr.io/acentricai/acentric-server:test scripts/upgrade-test.sh
 #   OLD=0.15.0 NEW=… scripts/upgrade-test.sh          # from another release

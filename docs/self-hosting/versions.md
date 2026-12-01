@@ -1,7 +1,7 @@
 # Versions
 
 Acentric has one version for everything it is: the server's image, the sandbox image, and what
-the server hands out — the `acentric` command, the machine program, and the agent SDK that
+the server hands out: the `acentric` command, the machine program, and the agent SDK that
 `acentric init` puts in a new project. They are released together, and what is installed from
 an engine is always that engine's own version.
 
@@ -48,7 +48,7 @@ provenance), which `docker buildx imagetools inspect` shows.
 
 - **The database** moves forward when the new version first starts, and cannot be moved back:
   an older server refuses a database a newer one has opened. So the new version backs it up
-  first, before it changes it, into the backups' folder ([BACKUPS.md](BACKUPS.md)), and does not
+  first, before it changes it, into the backups' folder ([backups.md](backups.md)), and does not
   start if that fails.
 - **Agents that were deployed** keep running. An engine runs the bundle protocol of its own
   version and of the version before it (`SUPPORTED_BUNDLE_PROTOCOLS`). When the protocol
@@ -65,13 +65,13 @@ The server says when there is a newer version: `GET /v1/updates` lists those aft
 notes, from GitHub's releases, and which to take next by the rules below
 (`ACENTRIC_UPDATE_CHECK=off` asks nothing). Where an updater runs beside it, as Compose's recipe
 has one, the dashboard downloads that version and takes it, now or at a time
-([deploy/compose](deploy/compose/README.md#from-the-dashboard)).
+([deploy/compose](../../deploy/compose/README.md#from-the-dashboard)).
 
 ## From which version to which
 
 - **To a newer patch of the same minor** (0.15.0 to 0.15.2): always. Nothing else is done.
 - **To the next minor** (0.15 to 0.16): all of the above carries over. Read its notes in
-  [CHANGELOG.md](CHANGELOG.md) first: they say what to do before or after, when there is
+  [CHANGELOG.md](../../CHANGELOG.md) first: they say what to do before or after, when there is
   something.
 - **Past a minor** (0.15 to 0.17): the database is moved forward any number of versions at
   once, as its changes are made in order. Agents that were deployed and machines' daemons are
@@ -105,11 +105,11 @@ not start: its log says why. Make room, and start it again; or start it with
 `ACENTRIC_BACKUP_EVERY=off`, without the backup, if you have one of your own.
 
 What restarts the server asks `/health/live`, and what sends it requests asks `/health` (as
-[deploy/](deploy/)'s recipes do), so a long upgrade is waited for, and not stopped in the
+[deploy/](../../deploy/)'s recipes do), so a long upgrade is waited for, and not stopped in the
 middle to start again.
 
 ## Going back
 
 Stop the server, put back the backup taken before the upgrade (`acentric-server restore`, see
-[BACKUPS.md](BACKUPS.md)) with the version you had, and run that version. Going back without
+[backups.md](backups.md)) with the version you had, and run that version. Going back without
 that backup is not possible once the newer version has opened the database.

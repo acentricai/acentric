@@ -2,7 +2,7 @@
 
 A release is a version of every package and of the machine program, built as the server's and
 the sandbox's images, pushed to GHCR, signed, and described in a GitHub release. Nothing is
-published to npm. What each version promises is in [VERSIONS.md](VERSIONS.md).
+published to npm. What each version promises is in [versions.md](../self-hosting/versions.md).
 
 ## Making one
 

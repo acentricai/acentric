@@ -1,7 +1,7 @@
 # What the server keeps, and for how long
 
 Everything is in its folder of data (`/data` in the image): a SQLite database, and the images
-and files of conversations as files beside it ([BACKUPS.md](BACKUPS.md)).
+and files of conversations as files beside it ([backups.md](backups.md)).
 
 | What                                                                                                                            | Kept                        | Removed                                                                                                                                                                                                               |
 | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

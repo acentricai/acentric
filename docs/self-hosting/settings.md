@@ -2,7 +2,7 @@
 
 Everything a server is set up with is a variable of its environment. Whatever is wrong with
 one is said as it starts, and it does not start: a server does not run with half of what it
-was told. The recipes in [deploy/](deploy/) set what they need; what is not set has the value
+was told. The recipes in [deploy/](../../deploy/) set what they need; what is not set has the value
 under "Without it".
 
 The image sets five of them for itself: `ACENTRIC_HOST=0.0.0.0`, `ACENTRIC_PORT=4000`,
@@ -11,20 +11,20 @@ image has them.
 
 ## The server
 
-| Setting                 | Without it                  | What it is                                                                                                                                                                                                                                          |
-| ----------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ACENTRIC_PUBLIC_URL`   | where it listens            | Where people reach the server, such as `https://engine.example.com`: what the links it makes, and the scripts that install the command and the machine program, start with.                                                                         |
-| `ACENTRIC_PORT`         | 4000                        | The port of its API and dashboard. 0 takes any free one.                                                                                                                                                                                            |
-| `ACENTRIC_HOST`         | 127.0.0.1                   | The address it listens on: 127.0.0.1 is this machine alone, 0.0.0.0 every address it has.                                                                                                                                                           |
-| `ACENTRIC_DATA`         | `./data`                    | The folder of its database, and of conversations' images and files (`blobs`). On a disk of the machine or a block volume: never a network file system.                                                                                              |
-| `ACENTRIC_DASHBOARD`    | none: the image has its own | The folder of the dashboard's build, which the server serves at every path that is not the API's. Without it, the links the server makes have no page behind them.                                                                                  |
-| `ACENTRIC_DOWNLOADS`    | none: the image has its own | The folder of what the server hands out: the `acentric` command at `/install-cli.sh`, and the machine program at `/install.sh`.                                                                                                                     |
-| `ACENTRIC_UPDATE_CHECK` | on                          | Whether the server asks GitHub's releases of the engine for a newer version, every few hours while someone looks, for the dashboard and `GET /v1/updates`. `off` asks nothing. Taking a version is still done as [VERSIONS.md](VERSIONS.md) says.   |
-| `ACENTRIC_UPDATER_DIR`  | none                        | The folder the server shares with an updater beside it, which takes the next version when asked to from the dashboard: Compose's recipe has one ([deploy/compose](deploy/compose/README.md)). Without it, a version is taken where the server runs. |
+| Setting                 | Without it                  | What it is                                                                                                                                                                                                                                                |
+| ----------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ACENTRIC_PUBLIC_URL`   | where it listens            | Where people reach the server, such as `https://engine.example.com`: what the links it makes, and the scripts that install the command and the machine program, start with.                                                                               |
+| `ACENTRIC_PORT`         | 4000                        | The port of its API and dashboard. 0 takes any free one.                                                                                                                                                                                                  |
+| `ACENTRIC_HOST`         | 127.0.0.1                   | The address it listens on: 127.0.0.1 is this machine alone, 0.0.0.0 every address it has.                                                                                                                                                                 |
+| `ACENTRIC_DATA`         | `./data`                    | The folder of its database, and of conversations' images and files (`blobs`). On a disk of the machine or a block volume: never a network file system.                                                                                                    |
+| `ACENTRIC_DASHBOARD`    | none: the image has its own | The folder of the dashboard's build, which the server serves at every path that is not the API's. Without it, the links the server makes have no page behind them.                                                                                        |
+| `ACENTRIC_DOWNLOADS`    | none: the image has its own | The folder of what the server hands out: the `acentric` command at `/install-cli.sh`, and the machine program at `/install.sh`.                                                                                                                           |
+| `ACENTRIC_UPDATE_CHECK` | on                          | Whether the server asks GitHub's releases of the engine for a newer version, every few hours while someone looks, for the dashboard and `GET /v1/updates`. `off` asks nothing. Taking a version is still done as [versions.md](versions.md) says.         |
+| `ACENTRIC_UPDATER_DIR`  | none                        | The folder the server shares with an updater beside it, which takes the next version when asked to from the dashboard: Compose's recipe has one ([deploy/compose](../../deploy/compose/README.md)). Without it, a version is taken where the server runs. |
 
 ## Keys
 
-[SECRETS.md](SECRETS.md) says what each is, and how to change it. Each is read from a file as
+[secrets.md](secrets.md) says what each is, and how to change it. Each is read from a file as
 well: `<name>_FILE` is the file's path, and what is in it is the value, without the line's end.
 Give one or the other, not both. The recipes give files, which fewer can see than a process's
 environment.
@@ -39,7 +39,7 @@ environment.
 
 | Setting                        | Without it                  | What it is                                                                                                                                                                                |
 | ------------------------------ | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ACENTRIC_MAX_TURNS`           | 1000                        | How many actors are in a turn at once, from 1 to 10,000. The rest wait their turn, in order. [LIMITS.md](LIMITS.md) says what a machine takes.                                            |
+| `ACENTRIC_MAX_TURNS`           | 1000                        | How many actors are in a turn at once, from 1 to 10,000. The rest wait their turn, in order. [limits.md](limits.md) says what a machine takes.                                            |
 | `ACENTRIC_CODE_PROCESSES`      | 2                           | How many processes agents' code runs in, from 1 to 64. Each is replaced when it is past 1 GB.                                                                                             |
 | `ACENTRIC_AGENT_NETWORK`       | `public`                    | What agents' code, and the MCP servers agents name, may reach: `public`, public addresses alone, or `any`, which is this machine, its private network and a cloud's metadata address too. |
 | `ACENTRIC_AGENT_NETWORK_ALLOW` | none                        | With `public`: private addresses and ranges agents' code may reach as well, separated by commas, such as `10.0.0.0/8` or `10.1.2.3`.                                                      |
@@ -47,7 +47,7 @@ environment.
 
 ## Backups
 
-[BACKUPS.md](BACKUPS.md) says what a backup is, and how one is put back. Set through the API, as the dashboard does, how often, how many and the bucket take the place of these, all but the folder.
+[backups.md](backups.md) says what a backup is, and how one is put back. Set through the API, as the dashboard does, how often, how many and the bucket take the place of these, all but the folder.
 
 | Setting                 | Without it             | What it is                                                                                                                                                                                                   |
 | ----------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -58,7 +58,7 @@ environment.
 
 ## What is kept
 
-[DATA.md](DATA.md) says what each removes. Each is a time such as 90d or 12h, from an hour to
+[data.md](data.md) says what each removes. Each is a time such as 90d or 12h, from an hour to
 36,500 days.
 
 | Setting                    | Without it | What it is                                                                      |
@@ -77,7 +77,7 @@ environment.
 
 ## Sandboxes
 
-Machines the server makes itself, at a provider ([README.md](README.md#running-the-server)).
+Machines the server makes itself, at a provider ([sandboxes](sandboxes.md)).
 
 | Setting                      | Without it                                                         | What it is                                                                                                                                                                        |
 | ---------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -91,10 +91,10 @@ Machines the server makes itself, at a provider ([README.md](README.md#running-t
 ## Claude
 
 Accounts signed in to Claude plans, whose calls the Claude Agent SDK makes with Claude Code
-([README.md](README.md#running-the-server)). Off unless `ACENTRIC_CLAUDE` is `on`: then the
+([model accounts](model-accounts.md#adding-one)). Off unless `ACENTRIC_CLAUDE` is `on`: then the
 first start installs the SDK, with Claude Code, from npm into `<ACENTRIC_DATA>/claude`, at the
 version this server was built with and as its lockfile has it. Each conversation that is in a
-turn has a Claude Code process, of a few hundred megabytes ([LIMITS.md](LIMITS.md)).
+turn has a Claude Code process, of a few hundred megabytes ([limits.md](limits.md)).
 
 | Setting                    | Without it                                    | What it is                                                                                                    |
 | -------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |

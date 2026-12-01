@@ -49,7 +49,7 @@ a backend of S3 with encryption, or Terraform Cloud, rather than a file on a lap
 ## Upgrading
 
 Read the new version's notes in [CHANGELOG.md](../../../CHANGELOG.md), and which versions it
-goes to at once ([VERSIONS.md](../../../VERSIONS.md#from-which-version-to-which)). When its notes
+goes to at once ([versions.md](../../../docs/self-hosting/versions.md#from-which-version-to-which)). When its notes
 say this recipe changed, take this folder from its tag, keeping `terraform.tfvars` and the
 state.
 
@@ -57,7 +57,7 @@ Set `acentric_version`, and `terraform apply`. The instance is made again with i
 stopped first, so that the server stops as it does, its volume goes to the new one, and the new
 version backs the database up before it changes it, to its backups' folder and the bucket. The
 server is away for a few minutes, and more for a large database ([What an upgrade looks
-like](../../../VERSIONS.md#what-an-upgrade-looks-like)). It is done when
+like](../../../docs/self-hosting/versions.md#what-an-upgrade-looks-like)). It is done when
 `curl -s "$(terraform output -raw url)/health"` answers `"ok":true` with the new version; on the
 instance, `sudo journalctl -u acentric -f` says what it is doing.
 

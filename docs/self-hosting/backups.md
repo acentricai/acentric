@@ -22,7 +22,7 @@ say what became of the last one, and each backup taken or failed is in the audit
 
 **Where they go is what they survive.** Beside the data, on its disk, they are there after a bad
 upgrade or something removed by mistake, and lost with the disk. The recipes in
-[deploy/](deploy/) give them a volume of their own. Copy them somewhere else as well: to a
+[deploy/](../../deploy/) give them a volume of their own. Copy them somewhere else as well: to a
 bucket, as below, or another machine.
 
 ## A bucket
@@ -98,12 +98,12 @@ acentric-server restore [file]         # with the server stopped: puts one back
   `before-restore-<time>` in it, not removed. A backup whose keys this server was not given is
   refused, unless `--without-keys`, which puts back all else.
 
-How each is run, for each recipe, is in its README: [compose](deploy/compose/),
-[kubernetes](deploy/kubernetes/), [systemd](deploy/systemd/), [terraform/aws](deploy/terraform/aws/).
+How each is run, for each recipe, is in its README: [compose](../../deploy/compose/),
+[kubernetes](../../deploy/kubernetes/), [systemd](../../deploy/systemd/), [terraform/aws](../../deploy/terraform/aws/).
 
 ## Snapshots of the disk
 
 A snapshot of the whole volume at one moment, as a cloud's block volume snapshot is, is a backup
 too: SQLite reads it back as it does a server that stopped without warning. A copy of the files
-one at a time is not. The [AWS recipe](deploy/terraform/aws/) takes one of its data volume
+one at a time is not. The [AWS recipe](../../deploy/terraform/aws/) takes one of its data volume
 every day.
