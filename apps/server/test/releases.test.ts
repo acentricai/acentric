@@ -14,6 +14,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 
 import { createClient } from '@acentric/client';
 import type { ActorId, AgentId } from '@acentric/protocol';
+import { parseId } from '@acentric/protocol';
 import { SCHEMA_VERSION } from '@acentric/store';
 
 import { restore } from '../src/backups/archive.ts';
@@ -56,10 +57,15 @@ describe('what a release left', () => {
         keys: Object.keys(settings.secretKeys?.keys ?? {}),
       });
 
+      // Its time is as it was a minute after the release filled it, however long ago that was:
+      // what lasts a while, as an invite does, is there as the release left it.
+      const filledAt = Math.max(...facts.actors.map((actor) => parseId(actor.id)?.createdAt ?? 0));
+      const behind = Date.now() - (filledAt + 60_000);
       const server = await start(settings, {
         version: 'this',
         providers: providers(),
         log: () => {},
+        clock: () => Date.now() - behind,
       });
       try {
         const admin = createClient({ baseUrl: server.server.url, token: ADMIN_KEY });
