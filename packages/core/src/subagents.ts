@@ -58,6 +58,8 @@ type Spawned = {
     readonly cwd: string;
     readonly env?: MachineEnv;
   } | null;
+  /** The model account, by its name or its ID. */
+  readonly account?: string;
   readonly modelId?: string;
   readonly reasoning?: Reasoning;
   readonly configuration?: Json;
@@ -79,9 +81,14 @@ export type SubagentsHost = {
   call(actor: Actor, path: string, argument: Json): Promise<CallResult>;
   /** The variables an actor's commands are run with, opened. */
   envOf(actor: ActorId): Promise<MachineEnv>;
-  /** Creates the subagent. Rejects as creating any actor does. */
+  /**
+   * Creates the subagent. Rejects as creating any actor does, and when there is no account of
+   * the name it is given.
+   */
   create(given: {
     readonly agent: AgentId;
+    /** By its name or its ID. */
+    readonly account?: string;
     readonly modelId?: string;
     readonly reasoning?: Reasoning;
     readonly configuration?: Json;
@@ -217,6 +224,7 @@ export function subagentTools(host: SubagentsHost): OwnTool[] {
       try {
         const child = await host.create({
           agent: agent.id,
+          ...(made.account === undefined ? {} : { account: made.account }),
           ...(made.modelId === undefined ? {} : { modelId: made.modelId }),
           ...(made.reasoning === undefined ? {} : { reasoning: made.reasoning }),
           ...(machine === null ? {} : { machine }),

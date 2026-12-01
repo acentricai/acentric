@@ -11,6 +11,7 @@ import type { ModelRunner, Providers } from '@acentric/ai';
 import {
   SUPPORTED_BUNDLE_PROTOCOLS,
   agentDefinitionSchema,
+  isId,
   supportsBundleProtocol,
 } from '@acentric/protocol';
 import type {
@@ -47,6 +48,7 @@ import type {
   UserMessage,
 } from '@acentric/protocol';
 
+import { AccountNotFound } from './accounts.ts';
 import type { Access } from './accounts.ts';
 import { bashKind } from './bash.ts';
 import { codeKind } from './code.ts';
@@ -456,7 +458,13 @@ export class Engine {
           new AbortController().signal,
         ),
       envOf: (actor) => this.#envOf(actor),
-      create: async (given) => (await this.createActor(given)).actor,
+      create: async ({ account, ...given }) =>
+        (
+          await this.createActor({
+            ...given,
+            ...(account === undefined ? {} : { account: await this.#accountNamed(account) }),
+          })
+        ).actor,
       post: (to, mail) => this.#post(to, mail),
     });
     // What the engine itself offers a model that answers at once: its subagents.
@@ -1481,6 +1489,17 @@ export class Engine {
     }
     if (this.#accountOf === undefined) return asked ?? null;
     return this.#accountOf(agent.provider, asked);
+  }
+
+  /**
+   * The account an agent's code named, by its name or its ID. An ID is checked as any asked
+   * for is, when the actor is created; a name that is no account's is refused here.
+   */
+  async #accountNamed(named: string): Promise<AccountId> {
+    if (isId('account', named)) return named;
+    const found = (await this.#store.listAccounts()).find(({ account }) => account.name === named);
+    if (found === undefined) throw new AccountNotFound(named);
+    return found.account.id;
   }
 
   #deployment(id: DeploymentId): Promise<Deployment> {
