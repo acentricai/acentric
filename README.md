@@ -12,25 +12,66 @@ work to other actors.
 import { Agent, tool } from '@acentric/agent';
 import { z } from 'zod';
 
+const shop = (path: string, key: string) =>
+  fetch(`https://shop.example.com${path}`, { headers: { authorization: `Bearer ${key}` } });
+
 export default new Agent({
   provider: 'anthropic',
-  instructions: 'You answer customers of Acme. Look orders up before you answer.',
+
+  // What each actor is created with, checked by its schema.
+  configuration: z.object({ shop: z.string() }),
+  instructions: ({ configuration }) =>
+    `You answer customers of ${configuration.shop}. Look orders up before you answer.`,
+
   tools: [
+    // A tool the model calls directly. Safe to run again if the engine restarts mid-call.
     tool({
       name: 'lookup_order',
       description: 'Finds an order by its ID.',
       parameters: z.object({ id: z.string() }),
-      execute: async ({ id }) => (await fetch(`https://shop.example.com/orders/${id}`)).text(),
+      retrySafe: true,
+      execute: async ({ id }, { secrets }) =>
+        (await shop(`/orders/${id}`, await secrets.get('SHOP_KEY'))).text(),
+    }),
+    // A tool in code mode: a function in the scripts the model writes, so it can look up
+    // fifty orders in one step and keep only the late ones.
+    tool({
+      name: 'list_orders',
+      description: "Lists a customer's orders, as JSON.",
+      parameters: z.object({ email: z.string() }),
+      codemode: true,
+      execute: async ({ email }, { secrets }) =>
+        (await shop(`/orders?email=${email}`, await secrets.get('SHOP_KEY'))).text(),
     }),
   ],
+
+  // What other systems can send an actor besides a message, and how the model reads it.
+  inputs: {
+    ticket: {
+      schema: z.object({ from: z.string(), subject: z.string(), body: z.string() }),
+      handler: (t) => `A ticket from ${t.from}: ${t.subject}\n\n${t.body}`,
+    },
+  },
+
+  // Another agent, deployed as `researcher`, that this one's actors may spawn and hand work to.
+  subagents: [
+    { id: 'researcher', description: 'Looks a question up in the help centre and reports back.' },
+  ],
+
+  secrets: ['SHOP_KEY'],
 });
 ```
 
 ```sh
-acentric deploy                                         # a new version of the agent
-acentric actors create support --name customer-42       # one running instance of it
-acentric actors send support/customer-42 "Where is my order?" --follow
+acentric deploy                                      # a new version of each agent
+acentric secrets set support SHOP_KEY                # read by its tools, never in its code
+acentric actors create support --name acme --configuration '{"shop":"Acme"}'
+acentric actors send support/acme "Where is my order 1042?" --follow
+acentric actors send support/acme --type ticket \
+  --payload '{"from":"sam@example.com","subject":"Late","body":"Still nothing."}'
 ```
+
+Every part of an agent is in [Writing an agent](docs/guides/writing-an-agent.md).
 
 > **Alpha.** 0.24.0 is the newest release. It runs, and is tested as it is run, but before 1.0 a
 > minor version may change what the API takes and how the server is set up. See
