@@ -1,0 +1,12 @@
+{
+  "name": "@acentric/landing",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The public landing site for Acentric: plain HTML and CSS in site/.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node serve.mjs",
+    "build": "node build.mjs"
+  }
+}
