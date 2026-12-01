@@ -8,6 +8,7 @@ import type {
   Reasoning,
   Secret,
 } from '@acentric/protocol';
+import { subagentName } from '@acentric/protocol';
 import { IconChevronDown, IconChevronRight, IconPlus } from '@tabler/icons-react';
 import { useMutation } from '@tanstack/react-query';
 import { Outlet, useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router';
@@ -792,15 +793,24 @@ function Declares({ agent, deployment }: { agent: string; deployment: string }) 
           ) : (
             <ul className="agent-declarations">
               {subagents.map((subagent) => {
+                const name = subagentName(subagent);
                 const id = idOf(subagent.agent);
+                const of =
+                  id === undefined ? (
+                    <span className="mono">{subagent.agent}</span>
+                  ) : (
+                    <AgentLink agent={id} className="mono">
+                      {subagent.agent}
+                    </AgentLink>
+                  );
                 return (
-                  <li key={subagent.agent}>
-                    {id === undefined ? (
-                      <span className="mono">{subagent.agent}</span>
+                  <li key={name}>
+                    {name === subagent.agent ? (
+                      of
                     ) : (
-                      <AgentLink agent={id} className="mono">
-                        {subagent.agent}
-                      </AgentLink>
+                      <>
+                        <span className="mono">{name}</span> <Label>{of}</Label>
+                      </>
                     )}
                     <span className="ac-table__muted"> {subagent.description}</span>
                   </li>

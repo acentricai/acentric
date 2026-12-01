@@ -166,44 +166,56 @@ function describeCompaction(settings: unknown): AgentDefinition['compactionSetti
 
 type SubagentDeclaration = NonNullable<AgentDefinition['subagents']>[number];
 
-function describeSubagent(subagent: unknown, index: number, ids: Set<string>): SubagentDeclaration {
+function describeSubagent(
+  subagent: unknown,
+  index: number,
+  names: Set<string>,
+): SubagentDeclaration {
   if (!isDict(subagent)) throw new InvalidAgent(`subagents[${String(index)}] is not a subagent`);
-  const { id, description, params } = subagent;
+  const { id, name: given, description, params } = subagent;
   if (typeof id !== 'string' || id === '') {
     throw new InvalidAgent(`subagents[${String(index)}] has no id`);
   }
-  if (ids.has(id)) throw new InvalidAgent(`The subagent ${id} is listed twice`);
-  ids.add(id);
-  if (typeof description !== 'string' || description === '') {
-    throw new InvalidAgent(`The subagent ${id} has no description`);
+  if (given !== undefined && (typeof given !== 'string' || given === '')) {
+    throw new InvalidAgent(`The name of subagents[${String(index)}] is not a name`);
   }
-  if (params === undefined) return { agent: id, description, creates: false };
-  if (!isDict(params)) throw new InvalidAgent(`params of the subagent ${id} is not an object`);
+  // What it is called below: its name, which the model knows it by.
+  const name = given ?? id;
+  if (names.has(name)) throw new InvalidAgent(`The subagent ${name} is listed twice`);
+  names.add(name);
+  if (typeof description !== 'string' || description === '') {
+    throw new InvalidAgent(`The subagent ${name} has no description`);
+  }
+  const of = { name, agent: id, description };
+  if (params === undefined) return { ...of, creates: false };
+  if (!isDict(params)) throw new InvalidAgent(`params of the subagent ${name} is not an object`);
   const { schema, create } = params;
-  if (!isFn(create)) throw new InvalidAgent(`params of the subagent ${id} has no create function`);
-  if (schema === undefined) return { agent: id, description, creates: true };
+  if (!isFn(create)) {
+    throw new InvalidAgent(`params of the subagent ${name} has no create function`);
+  }
+  if (schema === undefined) return { ...of, creates: true };
   if (validateOf(schema) === undefined) {
-    throw new InvalidAgent(`params.schema of the subagent ${id} is not a schema`);
+    throw new InvalidAgent(`params.schema of the subagent ${name} is not a schema`);
   }
   let told: JsonObject | undefined;
   try {
     told = jsonSchemaOf(schema);
   } catch (error) {
     throw new InvalidAgent(
-      `params.schema of the subagent ${id} failed to give its JSON Schema: ${messageOf(error)}`,
+      `params.schema of the subagent ${name} failed to give its JSON Schema: ${messageOf(error)}`,
     );
   }
   if (told === undefined) {
     throw new InvalidAgent(
-      `params.schema of the subagent ${id} cannot give its JSON Schema, which the model is told`,
+      `params.schema of the subagent ${name} cannot give its JSON Schema, which the model is told`,
     );
   }
   if (told['type'] !== 'object') {
     throw new InvalidAgent(
-      `What a subagent is spawned with is an object: params.schema of ${id} is not of one`,
+      `What a subagent is spawned with is an object: params.schema of ${name} is not of one`,
     );
   }
-  return { agent: id, description, creates: true, schema: told };
+  return { ...of, creates: true, schema: told };
 }
 
 const REASONING = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -355,8 +367,8 @@ function describe(agent: Dict): AgentDefinition {
     // As for an input.
   }
   const listed: readonly unknown[] = Array.isArray(agent['subagents']) ? agent['subagents'] : [];
-  const ids = new Set<string>();
-  const subagents = listed.map((subagent, index) => describeSubagent(subagent, index, ids));
+  const called = new Set<string>();
+  const subagents = listed.map((subagent, index) => describeSubagent(subagent, index, called));
 
   const compactionSettings = describeCompaction(agent['compactionSettings']);
   const mcps = describeMcps(agent['mcps']);
@@ -634,17 +646,19 @@ async function call(
   }
 
   if (part === 'subagents' && path.endsWith('.create')) {
-    // An agent's name may have dots in it: it is everything between the first part and the last.
-    const id = path.slice('subagents.'.length, -'.create'.length);
+    // Its name, which may have dots in it: everything between the first part and the last.
+    const called = path.slice('subagents.'.length, -'.create'.length);
     const listed: readonly unknown[] = Array.isArray(agent['subagents']) ? agent['subagents'] : [];
-    const subagent = listed.find((one): one is Dict => isDict(one) && one['id'] === id);
-    if (subagent === undefined) throw new Error(`The agent has no subagent ${id}`);
+    const subagent = listed.find(
+      (one): one is Dict => isDict(one) && (one['name'] ?? one['id']) === called,
+    );
+    if (subagent === undefined) throw new Error(`The agent has no subagent ${called}`);
     const params = isDict(subagent['params']) ? subagent['params'] : undefined;
     const given: unknown = argument ?? {};
     // One with no schema is given nothing by the model.
     if (params?.['schema'] === undefined) {
       if (isDict(given) && Object.keys(given).length > 0) {
-        return { issues: [{ message: `${id} takes no params` }] };
+        return { issues: [{ message: `${called} takes no params` }] };
       }
       if (params === undefined) return { value: {} };
     }
@@ -658,23 +672,25 @@ async function call(
       args,
       context,
     );
-    if (!isDict(made)) throw new Error(`create of the subagent ${id} did not return an object`);
+    if (!isDict(made)) throw new Error(`create of the subagent ${called} did not return an object`);
     const { machine, modelId, reasoning, configuration, ...rest } = made;
     const unknown = Object.keys(rest)[0];
     if (unknown !== undefined) {
       throw new Error(
-        `create of the subagent ${id} returned ${unknown}, which an actor is not created with`,
+        `create of the subagent ${called} returned ${unknown}, which an actor is not created with`,
       );
     }
     if (machine !== undefined && machine !== null) {
       const wrong = machineProblem(machine);
-      if (wrong !== undefined) throw new Error(`create of the subagent ${id}: ${wrong}`);
+      if (wrong !== undefined) throw new Error(`create of the subagent ${called}: ${wrong}`);
     }
     if (modelId !== undefined && (typeof modelId !== 'string' || modelId === '')) {
-      throw new Error(`create of the subagent ${id}: modelId is a string`);
+      throw new Error(`create of the subagent ${called}: modelId is a string`);
     }
     if (reasoning !== undefined && !REASONING.includes(reasoning as string)) {
-      throw new Error(`create of the subagent ${id}: reasoning is one of ${REASONING.join(', ')}`);
+      throw new Error(
+        `create of the subagent ${called}: reasoning is one of ${REASONING.join(', ')}`,
+      );
     }
     return {
       value: {
@@ -683,7 +699,9 @@ async function call(
         ...(reasoning === undefined ? {} : { reasoning: reasoning as string }),
         ...(configuration === undefined
           ? {}
-          : { configuration: json(configuration, `The configuration create of ${id} returned`) }),
+          : {
+              configuration: json(configuration, `The configuration create of ${called} returned`),
+            }),
       },
     };
   }

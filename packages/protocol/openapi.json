@@ -12380,6 +12380,10 @@
             "items": {
               "type": "object",
               "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
                 "agent": {
                   "type": "string",
                   "minLength": 1

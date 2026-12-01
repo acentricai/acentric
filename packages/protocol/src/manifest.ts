@@ -65,7 +65,12 @@ export type InputDeclaration = z.infer<typeof inputDeclarationSchema>;
 
 /** An agent whose actors an actor of this one can spawn, as the model is told of it. */
 export const subagentDeclarationSchema = z.object({
-  /** The agent it is one of, by its name. */
+  /**
+   * What the model calls it. No two of an agent's subagents have the same name. Absent in what
+   * was deployed before there were names: there, it is `agent`.
+   */
+  name: z.string().min(1).optional(),
+  /** The agent it is one of, by its name. More than one subagent can be of the same agent. */
   agent: z.string().min(1),
   /** What it is for, for the model that decides whether to spawn one. */
   description: z.string().min(1),
@@ -75,6 +80,11 @@ export const subagentDeclarationSchema = z.object({
   schema: jsonObjectSchema.optional(),
 });
 export type SubagentDeclaration = z.infer<typeof subagentDeclarationSchema>;
+
+/** What the model calls a subagent. */
+export function subagentName(subagent: SubagentDeclaration): string {
+  return subagent.name ?? subagent.agent;
+}
 
 /** An MCP server whose tools the model's scripts can call, as far as it is data. */
 export const mcpServerDeclarationSchema = z.object({
