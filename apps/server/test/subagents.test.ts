@@ -71,6 +71,58 @@ describe('the actors an actor spawned', () => {
     expect(worker?.account).toBe(own.id);
   });
 
+  it('are given the account their agent’s code names, by its name or its ID, or else as before', async () => {
+    let ownId = '';
+    const spawn = (id: string, name: string, account?: string) =>
+      calls({
+        id,
+        name: 'spawn_agent',
+        arguments: {
+          agent: 'billing-on',
+          name,
+          params: account === undefined ? {} : { account },
+        },
+      });
+    const one = await api([
+      spawn('c1', 'by-name', 'own'),
+      () => spawn('c2', 'by-id', ownId),
+      spawn('c3', 'nowhere', 'nobody'),
+      spawn('c4', 'unsaid'),
+      says('Spawned.'),
+    ]);
+    const { admin, deploy, say, engine, account, failures } = one;
+    const own = await admin.call('accounts.create', {
+      body: { provider: 'fake', name: 'own', apiKey: OTHER_MODEL_KEY },
+    });
+    ownId = own.id;
+    const lead = await deploy('lead', 'lead@accounts');
+    await deploy('billing', 'billing@1');
+    const { actor } = await admin.call('actors.create', {
+      params: { agent: lead.agent.id },
+      body: {},
+    });
+    await say(actor.id, 'Bill order 4411.');
+    await engine.settled();
+    const spawned = (await admin.call('actors.subagents', { params: { actor: actor.id } })).items;
+    const of = (name: string) => spawned.find((child) => child.parent?.name === name);
+    expect(of('by-name')?.account).toBe(own.id);
+    expect(of('by-id')?.account).toBe(own.id);
+    // A name that is no account's creates nothing, and the model is told why.
+    expect(of('nowhere')).toBeUndefined();
+    const { items } = await admin.call('messages.list', {
+      params: { actor: actor.id },
+      query: { limit: 200 },
+    });
+    const told = items
+      .map((item) => item.message)
+      .filter((message) => message.role === 'tool_result')
+      .map((message) => (message.content as { text?: string }[]).map((part) => part.text).join(''));
+    expect(told).toContain('billing-on could not be created: There is no model account nobody');
+    // Said nothing of, it has its spawner's, which is the provider's default here.
+    expect(of('unsaid')?.account).toBe(account?.id);
+    expect(failures).toEqual([]);
+  });
+
   it('are stopped with it, and the answer says which', async () => {
     const { admin, actor, worker } = await withTree();
     const stopped = await admin.call('actors.abort', { params: { actor: actor.id } });

@@ -4,7 +4,8 @@
 //
 // What an actor of it is created with is this agent's to say, in `params`: `schema` is what
 // the model fills in when it spawns one, and `create` turns that, and what is known of the
-// actor that spawns, into the new actor's machine, model, reasoning and configuration.
+// actor that spawns, into the new actor's machine, model account, model, reasoning and
+// configuration.
 
 import type { ActorMachine } from './actor.ts';
 import type { Context, Machine } from './context.ts';
@@ -21,6 +22,12 @@ export type Spawned = {
    * of the actor that spawns it. `null` gives it none.
    */
   readonly machine?: ActorMachine | null;
+  /**
+   * The model account its calls are made with, by its name or its ID: one of the subagent's
+   * provider's. Left out, the account of the actor that spawns it, when the two agents are of
+   * one provider, or else the provider's default.
+   */
+  readonly account?: string;
   /** Left out, the subagent's own default model. */
   readonly modelId?: string;
   /** Left out, the default. */

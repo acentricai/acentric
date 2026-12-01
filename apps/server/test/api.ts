@@ -84,6 +84,31 @@ const AGENTS: { [code: string]: InlineAgent } = {
     },
     functions,
   },
+  // A lead whose code says which model account a subagent of `billing` is given: the one the
+  // model names.
+  'lead@accounts': {
+    definition: {
+      ...definition,
+      instructions: 'You lead.',
+      features: ['subagents'],
+      subagents: [
+        {
+          name: 'billing-on',
+          agent: 'billing',
+          description: 'Bills an order, on an account.',
+          creates: true,
+          schema: { type: 'object', properties: { account: { type: 'string' } } },
+        },
+      ],
+    },
+    functions: {
+      ...functions,
+      'subagents.billing-on.create': (params: Json) => {
+        const { account } = (params ?? {}) as { account?: string };
+        return account === undefined ? {} : { account };
+      },
+    },
+  },
 };
 
 export type Api = Awaited<ReturnType<typeof api>>;

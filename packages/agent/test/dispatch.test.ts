@@ -1013,7 +1013,9 @@ describe("an agent's subagents", () => {
         {
           id: 'apart',
           description: 'Works with no machine.',
-          params: { create: () => ({ machine: null, modelId: 'claude-haiku-5-5' }) },
+          params: {
+            create: () => ({ machine: null, account: 'spare', modelId: 'claude-haiku-5-5' }),
+          },
         },
         {
           id: 'wrong',
@@ -1024,6 +1026,7 @@ describe("an agent's subagents", () => {
               if (how === 'field') return { name: 'x' } as never;
               if (how === 'machine') return { machine: { id: 'mch_1', cwd: 'relative' } };
               if (how === 'reasoning') return { reasoning: 'extreme' as never };
+              if (how === 'account') return { account: '' };
               if (how === 'nothing') return 5 as never;
               throw new Error('no reviewer on a Sunday');
             },
@@ -1092,7 +1095,7 @@ describe("an agent's subagents", () => {
     });
     expect(await create('apart', {})).toEqual({
       ok: true,
-      value: { machine: null, modelId: 'claude-haiku-5-5' },
+      value: { machine: null, account: 'spare', modelId: 'claude-haiku-5-5' },
     });
     // One whose agent says nothing of how is created with nothing said.
     expect(await create('helper', {})).toEqual({ ok: true, value: {} });
@@ -1141,6 +1144,7 @@ describe("an agent's subagents", () => {
         'reasoning',
         'create of the subagent wrong: reasoning is one of low, medium, high, xhigh, max',
       ],
+      ['account', 'create of the subagent wrong: account is a name or an ID'],
       ['nothing', 'create of the subagent wrong did not return an object'],
       ['throw', 'no reviewer on a Sunday'],
     ];

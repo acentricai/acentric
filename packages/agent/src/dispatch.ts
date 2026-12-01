@@ -673,7 +673,7 @@ async function call(
       context,
     );
     if (!isDict(made)) throw new Error(`create of the subagent ${called} did not return an object`);
-    const { machine, modelId, reasoning, configuration, ...rest } = made;
+    const { machine, account, modelId, reasoning, configuration, ...rest } = made;
     const unknown = Object.keys(rest)[0];
     if (unknown !== undefined) {
       throw new Error(
@@ -683,6 +683,9 @@ async function call(
     if (machine !== undefined && machine !== null) {
       const wrong = machineProblem(machine);
       if (wrong !== undefined) throw new Error(`create of the subagent ${called}: ${wrong}`);
+    }
+    if (account !== undefined && (typeof account !== 'string' || account === '')) {
+      throw new Error(`create of the subagent ${called}: account is a name or an ID`);
     }
     if (modelId !== undefined && (typeof modelId !== 'string' || modelId === '')) {
       throw new Error(`create of the subagent ${called}: modelId is a string`);
@@ -695,6 +698,7 @@ async function call(
     return {
       value: {
         ...(machine === undefined ? {} : { machine: json(machine, 'The machine') }),
+        ...(account === undefined ? {} : { account }),
         ...(modelId === undefined ? {} : { modelId }),
         ...(reasoning === undefined ? {} : { reasoning: reasoning as string }),
         ...(configuration === undefined
