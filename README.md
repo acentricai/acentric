@@ -125,15 +125,18 @@ Which package may depend on which is written down in `boundaries.json`, and chec
 
 ## Development
 
-Use Node 24 or newer and the pnpm version pinned in [package.json](package.json).
+It needs Node 24 or newer, and the pnpm that `packageManager` in [package.json](package.json)
+names. The daemon needs Rust too, the version `rust-toolchain.toml` names.
 
 ```sh
 pnpm install
-pnpm test # builds, then runs Vitest
+pnpm test         # builds, then runs the tests
+pnpm check        # formatting, lint, boundaries, versions, build and tests: what CI runs
+pnpm check:rust   # cargo fmt, clippy and test, for the daemon
 ```
 
-`pnpm check` runs the TypeScript checks used in CI. For the daemon, run `pnpm check:rust`
-with Rust installed. [CONTRIBUTING.md](CONTRIBUTING.md) has the rest.
+Where there is no Rust or no Docker, the tests that need them are skipped.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the rest.
 
 ## Security
 
