@@ -114,7 +114,7 @@ export async function start(
     readonly sandboxes?: Partial<NonNullable<EngineOptions['sandboxes']>>;
     /** The schema this version's database is: the store's, but for tests of an upgrade. */
     readonly schema?: number;
-    /** What the audit log, and removing old data, tell the time by. For tests. */
+    /** What the audit log, sign-ins and links, and removing old data, tell the time by. For tests. */
     readonly clock?: () => number;
   },
 ): Promise<Started> {
@@ -239,6 +239,7 @@ export async function start(
     store,
     audit,
     ...(more.passwordCost === undefined ? {} : { passwordCost: more.passwordCost }),
+    ...(more.clock === undefined ? {} : { clock: more.clock }),
   });
   const keys = new Keys({
     store,
