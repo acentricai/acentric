@@ -50,7 +50,7 @@ acentric deploy
 import { Agent } from '@acentric/agent';
 
 export default new Agent({
-  provider: 'anthropic',
+  providers: ['anthropic'],
   instructions: 'You are my-agents.',
 });
 ```
@@ -70,7 +70,7 @@ provider is its default.
 ## 5. Talk to it
 
 ```sh
-acentric actors create my-agents --name first
+acentric actors create my-agents --provider anthropic --model claude-opus-5-5 --reasoning medium --name first
 acentric actors send my-agents/first "Hello" --follow
 ```
 

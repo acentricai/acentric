@@ -17,7 +17,7 @@ agent's code write it instead, from the note, the times, and the actor's context
 
 ```ts
 export default new Agent({
-  provider: 'anthropic',
+  providers: ['anthropic'],
   instructions: 'You look after the nightly build.',
   schedule: {
     handler: (fired, context) =>

@@ -92,7 +92,8 @@ configuration: z.object({
 ```
 
 ```sh
-acentric actors create support --name acme --configuration '{"shop":"Acme"}'
+acentric actors create support --provider anthropic --model claude-opus-5-5 --reasoning medium \
+  --name acme --configuration '{"shop":"Acme"}'
 ```
 
 Without `configuration`, an actor takes none.
