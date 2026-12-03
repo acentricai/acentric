@@ -398,4 +398,45 @@ describe('projectConversation', () => {
     expect(chatgpt.capabilities).toEqual({ files: true, fileIds: false });
     expect(fireworks.capabilities).toEqual({ files: false, fileIds: false });
   });
+
+  it('leaves out the results of a foreign call that its target provider could not encode', () => {
+    const conversation: StoredEntry[] = [
+      { seq: 1, message: { role: 'user', content: [{ type: 'text', text: 'Check order 42.' }] } },
+      {
+        seq: 2,
+        message: {
+          role: 'assistant',
+          provider: 'anthropic',
+          api: 'anthropic-messages',
+          model: 'claude-opus-5-5',
+          content: [{ type: 'tool_use', id: 'toolu_1', name: 'lookup', input: { id: 42 } }],
+        },
+      },
+      {
+        seq: 3,
+        message: {
+          role: 'tool_result',
+          toolCallId: 'toolu_1',
+          toolName: 'lookup',
+          content: [{ type: 'text', text: 'Refunded twice.' }],
+        },
+      },
+    ];
+
+    const projected = projectConversation({
+      target: {
+        provider: 'openai',
+        account: ACC_A,
+        modelId: 'gpt-5.5',
+        capabilities: { files: true, fileIds: true, images: true },
+      },
+      compactions: [],
+      conversation,
+      reasoningFrom: 1,
+      // A provider that encodes nothing of another's.
+      host: { ...host, encode: () => undefined },
+    });
+
+    expect(projected.entries.map((entry) => entry.message.role)).toEqual(['user']);
+  });
 });

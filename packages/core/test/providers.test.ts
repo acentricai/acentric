@@ -828,4 +828,129 @@ describe('multi-provider agents', () => {
     expect(finalStep?.messages[0]?.role).toBe('user');
     expect(JSON.stringify(finalStep?.messages[0])).toContain('Rolled chunk summary.');
   });
+
+  it('deploys code built for bundle protocol 1, whose one provider is the agent’s only one', async () => {
+    const { store, providers, accounts } = makeWorld();
+    await accounts.add(BY, { provider: 'alpha', name: 'a-main', apiKey: 'k-a' });
+    const { providers: _many, ...rest }: AgentDefinition = {
+      providers: ['alpha'],
+      instructions: 'Be helpful.',
+      configuration: null,
+      tools: [],
+      inputs: [],
+    };
+    const said = { ...rest, provider: 'alpha' } as unknown as AgentDefinition;
+    const engine = new Engine({
+      store,
+      executor: new InlineExecutor({ 'old@1': { definition: said, functions: {} } }),
+      providers,
+      runner: accountRunners(accounts),
+      accountsOf: (provider, given) => accounts.resolve(provider, given),
+    });
+
+    const { agent, deployment } = await engine.deploy({
+      agent: 'old',
+      manifest: { ...MANIFEST, protocol: 1 },
+      code: 'old@1',
+    });
+    expect(deployment.definition.providers).toEqual(['alpha']);
+    const { actor } = await engine.createActor({
+      agent: agent.id,
+      provider: 'alpha',
+      modelId: 'alpha-default',
+      reasoning: 'medium',
+    });
+    expect(actor.provider).toBe('alpha');
+  });
+
+  it('leaves a conversation of the actor’s own provider to that provider’s compaction', async () => {
+    const { store, providers, accounts } = makeWorld();
+    await accounts.add(BY, { provider: 'alpha', name: 'a-1', apiKey: 'k-a' });
+
+    const steps: ModelStep[] = [];
+    const ownProviders = new Providers([
+      {
+        ...providers.get('alpha'),
+        models: [{ id: 'alpha-small', name: 'Alpha Small', contextWindow: 1200 }],
+        compacts: 'all',
+        compacted(message) {
+          const items = message.content.filter((item) => item['type'] === 'compaction');
+          return items.length === 1 ? { ...message, content: items } : undefined;
+        },
+        runner: (): ModelRunner => ({
+          async run(step) {
+            steps.push(step);
+            if (step.compact === true) {
+              return {
+                message: {
+                  role: 'assistant',
+                  provider: 'alpha',
+                  api: 'fake',
+                  model: step.model,
+                  content: [{ type: 'compaction', encrypted_content: 'opaque-blob' }],
+                },
+                stopReason: 'stop',
+                toolCalls: [],
+              };
+            }
+            // Long answers, counted by the provider as little: the engine's estimate of the
+            // conversation is past the model's window, and the provider still compacts it.
+            return {
+              message: {
+                role: 'assistant',
+                provider: 'alpha',
+                api: 'fake',
+                model: step.model,
+                content: [{ type: 'text', text: 'A'.repeat(2000) }],
+              },
+              stopReason: 'stop',
+              toolCalls: [],
+              usage: { totalInput: 50, input: 50, output: 50 },
+            };
+          },
+        }),
+      },
+    ]);
+    const ownAccounts = new Accounts({
+      store,
+      secrets: new Secrets({
+        store,
+        keys: { current: 'k1', keys: { k1: new Uint8Array(32).fill(1) } },
+      }),
+      providers: ownProviders,
+      clock: () => NOW,
+    });
+    const definition: AgentDefinition = {
+      providers: ['alpha'],
+      instructions: 'Help.',
+      configuration: null,
+      tools: [],
+      inputs: [],
+      compactionSettings: { 'alpha-small': { threshold: 100_000, reserve: 200 } },
+    };
+    const engine = new Engine({
+      store,
+      executor: new InlineExecutor({ 'own@1': { definition, functions: {} } }),
+      providers: ownProviders,
+      runner: accountRunners(ownAccounts),
+      accountsOf: (provider, given) => ownAccounts.resolve(provider, given),
+    });
+    const { agent } = await engine.deploy({ agent: 'own', manifest: MANIFEST, code: 'own@1' });
+    const { actor } = await engine.createActor({
+      agent: agent.id,
+      provider: 'alpha',
+      modelId: 'alpha-small',
+      reasoning: 'medium',
+    });
+    for (let i = 0; i < 4; i += 1) {
+      await engine.send(actor.id, { type: 'message', payload: { text: `Message ${String(i)}` } });
+      await engine.settled(actor.id);
+    }
+    await engine.compact(actor.id);
+
+    expect(steps.some((step) => step.compact === true)).toBe(true);
+    expect(
+      steps.some((step) => step.instructions.includes('context summarization assistant')),
+    ).toBe(false);
+  });
 });

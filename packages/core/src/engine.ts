@@ -235,6 +235,16 @@ const wait: Timer = (ms, signal) =>
   });
 
 /**
+ * A definition as code built for bundle protocol 1 says it: one `provider`, which is the
+ * agent's only one. Any other is as it was said.
+ */
+function fromProtocolOne(said: unknown): unknown {
+  if (typeof said !== 'object' || said === null || 'providers' in said) return said;
+  const { provider, ...rest } = said as { readonly provider?: unknown };
+  return typeof provider === 'string' ? { ...rest, providers: [provider] } : said;
+}
+
+/**
  * The text of a message sent to an agent that has no `message` input of its own: what was
  * sent is an object with a `text`, and nothing else.
  */
@@ -738,7 +748,7 @@ export class Engine {
         code,
         agent: { id: agentId, name: given.agent },
       });
-      definition = agentDefinitionSchema.parse(said);
+      definition = agentDefinitionSchema.parse(fromProtocolOne(said));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const unsupported = (error as { code?: unknown }).code === 'unsupported_protocol';
