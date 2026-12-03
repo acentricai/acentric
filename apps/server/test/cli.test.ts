@@ -149,7 +149,7 @@ const ORDERS = `import { Agent, tool } from '@acentric/agent';
 import { z } from 'zod';
 
 export default new Agent({
-  provider: 'fake' as 'anthropic',
+  providers: ['fake'],
   instructions: 'You answer questions about orders.',
   tools: [
     tool({
@@ -209,7 +209,7 @@ describe('the acentric command', () => {
     expect(checked.code, checked.out).toBe(0);
     writeFileSync(
       join(project, 'agents', 'wrong.ts'),
-      "import { Agent } from '@acentric/agent';\nexport default new Agent({ provider: 'anthropic', instructions: 42 });\n",
+      "import { Agent } from '@acentric/agent';\nexport default new Agent({ providers: ['anthropic'], instructions: 42 });\n",
     );
     const wrong = await sh(`cd '${project}' && '${tsc}' -p .`, env);
     expect(wrong.code).not.toBe(0);
@@ -246,7 +246,10 @@ describe('the acentric command', () => {
     // A model account
     expect((await sh('acentric accounts', env)).out).toContain('The engine has no model account.');
     // Without one, no actor is made: it would have nothing to call its model with.
-    const early = await sh('acentric actors create orders', env);
+    const early = await sh(
+      'acentric actors create orders --provider fake --model fake-1 --reasoning medium',
+      env,
+    );
     expect(early.code).toBe(1);
     expect(early.out).toContain(
       'acentric: There is no model account for Fake: add one before creating an actor',
@@ -263,9 +266,18 @@ describe('the acentric command', () => {
     expect(accounts.out).not.toContain(MODEL_KEY);
 
     // An actor
-    const made = await sh('acentric actors create orders --name desk --account main', env);
-    expect(made.out).toMatch(/Made the actor act_\w+ of orders v1, on fake-1\./);
+    const made = await sh(
+      'acentric actors create orders --provider fake --model fake-1 --reasoning medium --name desk --account main',
+      env,
+    );
+    expect(made.out).toMatch(/Made the actor act_\w+ of orders v1, on fake\/fake-1\./);
     const [actor] = /act_\w+/.exec(made.out) ?? [];
+    const updated = await sh(
+      `acentric actors update ${String(actor)} --default-account fake --reasoning high`,
+      env,
+    );
+    expect(updated.code, updated.out).toBe(0);
+    expect(updated.out).toContain(`Updated ${String(actor)} (desk) on fake/fake-1.`);
     const talked = await sh('acentric actors send orders/desk Why two refunds? --follow', env);
     expect(talked.code, talked.out).toBe(0);
     expect(talked.out.trim().split('\n')).toEqual([
@@ -372,7 +384,10 @@ describe('the acentric command', () => {
     expect((await sh(`cd '${project}' && acentric deploy`, with1)).out).toContain('deployed as v1');
     await sh('acentric secrets set orders ORDERS_API_KEY --value k-1', with1);
     await sh(`acentric accounts add fake main --key ${MODEL_KEY}`, with1);
-    const made = await sh('acentric actors create orders', with1);
+    const made = await sh(
+      'acentric actors create orders --provider fake --model fake-1 --reasoning medium',
+      with1,
+    );
     const [actor] = /act_\w+/.exec(made.out) ?? [];
 
     const talking = sh(`acentric actors send ${String(actor)} Why two refunds? --follow`, with1);

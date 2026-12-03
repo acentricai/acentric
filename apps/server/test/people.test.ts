@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { Client } from '@acentric/client';
 import type { Role } from '@acentric/protocol';
 
-import { ADMIN, BASE, api, refusal } from './api.ts';
+import { ADMIN, BASE, FAKE_ACTOR, api, refusal } from './api.ts';
 import type { Api } from './api.ts';
 
 const PASSWORD = 'correct horse battery';
@@ -183,7 +183,10 @@ describe('what a person may do', () => {
       version: 2,
       createdBy: { type: 'user', id: member.user.id },
     });
-    await member.client.call('actors.create', { params: { agent: agent.id }, body: {} });
+    await member.client.call('actors.create', {
+      params: { agent: agent.id },
+      body: { ...FAKE_ACTOR },
+    });
 
     for (const call of [
       member.client.call('users.list'),

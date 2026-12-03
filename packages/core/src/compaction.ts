@@ -298,11 +298,11 @@ Use this EXACT format:
 
 ${FORMAT}`;
 
-const SUMMARY_PREFIX = `The conversation history before this point was compacted into the following summary:
+export const SUMMARY_PREFIX = `The conversation history before this point was compacted into the following summary:
 
 <summary>
 `;
-const SUMMARY_SUFFIX = `
+export const SUMMARY_SUFFIX = `
 </summary>`;
 
 /** How much of a tool's result the summarizer is shown, in characters. */
@@ -312,7 +312,7 @@ const textOf = (parts: readonly ContentPart[]): string =>
   parts.map((part) => (part.type === 'text' ? part.text : `[${part.type}]`)).join('');
 
 /** The summary a message holds, if it is one a compaction left: a written one, or a provider's block that can be read. */
-function summaryIn(message: Message | undefined): string | undefined {
+export function summaryIn(message: Message | undefined): string | undefined {
   if (message === undefined) return undefined;
   if (message.role === 'user' && message.metadata?.['compaction'] === 'summary') {
     const text = textOf(message.content);
@@ -451,6 +451,69 @@ export function planSummary(
       }
       const summary = reader.read(answer.message).text.trim();
       if (summary === '') throw new NoSummary('The summarizer answered with no text');
+      const message: UserMessage = {
+        role: 'user',
+        content: [{ type: 'text', text: SUMMARY_PREFIX + summary + SUMMARY_SUFFIX }],
+        metadata: { compaction: 'summary' },
+      };
+      return { replacement: [...lead, message], keepFromSeq: seqOf(kept, nextSeq) };
+    },
+  };
+}
+
+/**
+ * Splits a long serialized conversation into chunks that fit within `maxChars`, so a driver
+ * can summarize a multi-window history iteratively via `UPDATE_PROMPT` without losing early
+ * context. Returns the chunk prompts and how to fold the final summary into a replacement.
+ */
+export function planChunkedSummary(
+  entries: readonly Entry[],
+  reserve: number,
+  nextSeq: number,
+  reader: Reader,
+  maxChars: number,
+):
+  | {
+      readonly instructions: string;
+      readonly chunks: readonly string[];
+      readonly previous: string | undefined;
+      readonly lead: readonly Message[];
+      readonly keepFromSeq: number;
+      prompt(chunk: string, previous: string | undefined): string;
+      finish(summary: string): { readonly replacement: Message[]; readonly keepFromSeq: number };
+    }
+  | undefined {
+  const previous = summaryIn(entries[0]?.message);
+  const from =
+    previous === undefined && entries[0]?.seq !== undefined
+      ? 0
+      : entries.findIndex((entry) => entry.seq !== undefined);
+  const body = from === -1 ? [] : entries.slice(from);
+  const lead =
+    previous === undefined && from > 0 ? entries.slice(0, from).map((entry) => entry.message) : [];
+  const cut = summaryCut(body, reserve);
+  const earlier = serialize(
+    body.slice(0, cut).map((entry) => entry.message),
+    reader,
+  );
+  if (earlier === '' || earlier.length <= maxChars) return undefined;
+  const kept = body.slice(cut);
+  const chunks: string[] = [];
+  for (let at = 0; at < earlier.length; at += maxChars) {
+    chunks.push(earlier.slice(at, at + maxChars));
+  }
+  return {
+    instructions: SYSTEM_PROMPT,
+    chunks,
+    previous,
+    lead,
+    keepFromSeq: seqOf(kept, nextSeq),
+    prompt: (chunk, prev) =>
+      `<conversation>\n${chunk}\n</conversation>\n\n` +
+      (prev === undefined
+        ? FIRST_PROMPT
+        : `<previous-summary>\n${prev}\n</previous-summary>\n\n${UPDATE_PROMPT}`),
+    finish: (summary) => {
       const message: UserMessage = {
         role: 'user',
         content: [{ type: 'text', text: SUMMARY_PREFIX + summary + SUMMARY_SUFFIX }],

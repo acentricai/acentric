@@ -18,8 +18,8 @@ export function providerRunners(
   credentialOf: (provider: string) => Credential | undefined,
 ): RunnerSource {
   const runners = new Map<string, ModelRunner>();
-  return (_actor, definition) => {
-    const id = definition.provider;
+  return (actor) => {
+    const id = actor.provider;
     let runner = runners.get(id);
     if (runner === undefined) {
       const provider = providers.get(id);
@@ -36,8 +36,8 @@ export function providerRunners(
 
 /**
  * A source of runners from an engine's model accounts: an actor's model is called with the
- * account it was given when it was created.
+ * account it was given for its provider.
  */
 export function accountRunners(accounts: Accounts): RunnerSource {
-  return (actor, definition) => accounts.access(actor, definition.provider);
+  return (actor) => accounts.access(actor, actor.provider);
 }

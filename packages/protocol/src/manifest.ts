@@ -97,10 +97,27 @@ export const mcpServerDeclarationSchema = z.object({
 });
 export type McpServerDeclaration = z.infer<typeof mcpServerDeclarationSchema>;
 
+/** Compaction numbers by model ID, in tokens. */
+const compactionNumbersSchema = z.record(
+  z.string().min(1),
+  z.strictObject({
+    threshold: z.number().int().nonnegative().optional(),
+    reserve: z.number().int().nonnegative().optional(),
+  }),
+);
+
+/** Per-provider overrides of provider options and compaction numbers. */
+export const providerConfigDeclarationSchema = z.strictObject({
+  options: providerFieldsSchema.optional(),
+  compactionSettings: compactionNumbersSchema.optional(),
+});
+export type ProviderConfigDeclaration = z.infer<typeof providerConfigDeclarationSchema>;
+
 /** An agent's definition, as far as it is data: what its code said when the engine asked. */
 export const agentDefinitionSchema = z
   .object({
-    provider: providerIdSchema,
+    /** The providers the agent may run on, in order. The first is its default. */
+    providers: z.array(providerIdSchema).min(1),
     /**
      * What the model is told, besides what the engine tells it. Empty for an agent whose code
      * makes them for each actor: its `features` has `actor-instructions`.
@@ -113,21 +130,15 @@ export const agentDefinitionSchema = z
     configuration: z.object({ schema: jsonObjectSchema.nullable() }).nullable(),
     tools: z.array(toolDeclarationSchema),
     inputs: z.array(inputDeclarationSchema),
-    /** What the agent asks of its provider that only that provider has, for the provider to read. */
+    /** Default options the agent asks of its providers, for each provider to read. */
     providerOptions: providerFieldsSchema.optional(),
     /**
      * Its own numbers for when a conversation is compacted, by model: how large it may grow,
      * and how much of its end is kept as it is, in tokens. The engine has numbers for the rest.
      */
-    compactionSettings: z
-      .record(
-        z.string().min(1),
-        z.strictObject({
-          threshold: z.number().int().nonnegative().optional(),
-          reserve: z.number().int().nonnegative().optional(),
-        }),
-      )
-      .optional(),
+    compactionSettings: compactionNumbersSchema.optional(),
+    /** Per-provider overrides of provider options and compaction numbers. */
+    providerConfigs: z.record(providerIdSchema, providerConfigDeclarationSchema).optional(),
     /**
      * The MCP servers whose tools its model's scripts can call. The headers a server is sent
      * are not here: the agent's code makes them when the engine asks.

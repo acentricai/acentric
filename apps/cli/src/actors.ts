@@ -73,9 +73,10 @@ export async function createActor(
     readonly agent: string;
     readonly name?: string | undefined;
     readonly externalId?: string | undefined;
+    readonly provider?: string | undefined;
     readonly model?: string | undefined;
-    /** The model account its calls are made with, by name or ID: its provider's default without. */
-    readonly account?: string | undefined;
+    /** Model accounts by name or ID (repeatable, at most one per provider). */
+    readonly accounts?: readonly string[];
     readonly reasoning?: string | undefined;
     readonly configuration?: string | undefined;
     /** The machine it works on, by name or ID, and its working directory there. */
@@ -85,7 +86,19 @@ export async function createActor(
     readonly env?: readonly string[];
   },
 ): Promise<void> {
-  const { reasoning } = given;
+  const { provider, model, reasoning } = given;
+  if (provider === undefined || provider === '') {
+    throw new Fail('actors create takes `--provider <provider>`');
+  }
+  if (model === undefined || model === '') {
+    throw new Fail('actors create takes `--model <model>`');
+  }
+  if (reasoning === undefined || reasoning === '') {
+    throw new Fail(
+      'actors create takes `--reasoning <level>`',
+      `one of ${REASONING_LEVELS.join(', ')}`,
+    );
+  }
   if (given.machine === undefined && (given.cwd !== undefined || (given.env ?? []).length > 0)) {
     throw new Fail('`--cwd` and `--env` go with `--machine`, the machine the actor works on');
   }
@@ -95,7 +108,7 @@ export async function createActor(
     if (at < 1) throw new Fail(`${one} is not a variable`, 'give it as `--env NAME=value`');
     env[one.slice(0, at)] = one.slice(at + 1);
   }
-  if (reasoning !== undefined && !(REASONING_LEVELS as readonly string[]).includes(reasoning)) {
+  if (!(REASONING_LEVELS as readonly string[]).includes(reasoning)) {
     throw new Fail(`${reasoning} is no reasoning level`, `one of ${REASONING_LEVELS.join(', ')}`);
   }
   const configuration =
@@ -106,16 +119,26 @@ export async function createActor(
     const agent = await agentOf(client, given.agent);
     const machine =
       given.machine === undefined ? undefined : await machineOf(client, given.machine);
-    // An ID is given as it is: the engine says whether it is an account of the agent's provider.
-    const account =
-      given.account === undefined
-        ? undefined
-        : parseId(given.account)?.kind === 'account'
-          ? given.account
-          : (await accountOf(client, given.account)).id;
+    const accounts: { [provider: string]: Account['id'] } = {};
+    for (const wanted of given.accounts ?? []) {
+      const resolved =
+        parseId(wanted)?.kind === 'account'
+          ? await client.call('accounts.get', { params: { account: wanted as Account['id'] } })
+          : await accountOf(client, wanted);
+      if (accounts[resolved.provider] !== undefined) {
+        throw new Fail(
+          `two accounts were given for ${resolved.provider}: give at most one per provider`,
+        );
+      }
+      accounts[resolved.provider] = resolved.id;
+    }
     const { actor, created } = await client.call('actors.create', {
       params: { agent: agent.id },
       body: {
+        provider,
+        modelId: model,
+        reasoning: reasoning as Reasoning,
+        ...(Object.keys(accounts).length === 0 ? {} : { accounts }),
         ...(machine === undefined
           ? {}
           : {
@@ -128,16 +151,13 @@ export async function createActor(
             }),
         ...(given.name === undefined ? {} : { name: given.name }),
         ...(given.externalId === undefined ? {} : { externalId: given.externalId }),
-        ...(given.model === undefined ? {} : { modelId: given.model }),
-        ...(account === undefined ? {} : { account: account as Account['id'] }),
-        ...(reasoning === undefined ? {} : { reasoning: reasoning as Reasoning }),
         ...(configuration === undefined ? {} : { configuration }),
       },
     });
     const version = `v${String(actor.deployment.version)}`;
     io.out(
       created
-        ? `Made the actor ${actor.id} of ${agent.name} ${version}, on ${actor.modelId}${
+        ? `Made the actor ${actor.id} of ${agent.name} ${version}, on ${actor.provider}/${actor.modelId}${
             machine === undefined || actor.machine === null
               ? ''
               : `, working on ${machine.name} in ${actor.machine.cwd}`
@@ -145,6 +165,76 @@ export async function createActor(
         : `The actor ${actor.id} of ${agent.name} has that external ID already: nothing was made.`,
     );
     io.out(`Send it something: \`acentric actors send ${actor.id} "Hello"\`.`);
+  });
+}
+
+export async function updateActor(
+  io: Io,
+  given: {
+    readonly actor: string;
+    readonly name?: string | undefined;
+    readonly provider?: string | undefined;
+    readonly model?: string | undefined;
+    readonly reasoning?: string | undefined;
+    readonly accounts?: readonly string[];
+    readonly defaultAccounts?: readonly string[];
+  },
+): Promise<void> {
+  const { provider, model, reasoning } = given;
+  if (reasoning !== undefined && !(REASONING_LEVELS as readonly string[]).includes(reasoning)) {
+    throw new Fail(`${reasoning} is no reasoning level`, `one of ${REASONING_LEVELS.join(', ')}`);
+  }
+  if (provider !== undefined && (model === undefined || model === '')) {
+    throw new Fail('`--provider` requires `--model <model>`');
+  }
+  const hasAccounts = (given.accounts ?? []).length > 0 || (given.defaultAccounts ?? []).length > 0;
+  if (
+    given.name === undefined &&
+    provider === undefined &&
+    model === undefined &&
+    reasoning === undefined &&
+    !hasAccounts
+  ) {
+    throw new Fail(
+      'say what to change: `--account`, `--default-account`, `--provider`, `--model`, `--reasoning` or `--name`',
+    );
+  }
+  await withEngine(signedIn(io), async (client) => {
+    const target = await actorOf(client, given.actor);
+    const accounts: { [provider: string]: Account['id'] | null } = {};
+    for (const wanted of given.accounts ?? []) {
+      const resolved =
+        parseId(wanted)?.kind === 'account'
+          ? await client.call('accounts.get', { params: { account: wanted as Account['id'] } })
+          : await accountOf(client, wanted);
+      if (accounts[resolved.provider] !== undefined) {
+        throw new Fail(
+          `two accounts were given for ${resolved.provider}: give at most one per provider`,
+        );
+      }
+      accounts[resolved.provider] = resolved.id;
+    }
+    for (const forProvider of given.defaultAccounts ?? []) {
+      if (accounts[forProvider] !== undefined) {
+        throw new Fail(
+          `cannot pass both \`--account\` and \`--default-account\` for ${forProvider}`,
+        );
+      }
+      accounts[forProvider] = null;
+    }
+    const updated = await client.call('actors.update', {
+      params: { actor: target.id },
+      body: {
+        ...(given.name === undefined ? {} : { name: given.name === '' ? null : given.name }),
+        ...(provider === undefined ? {} : { provider }),
+        ...(model === undefined ? {} : { modelId: model }),
+        ...(reasoning === undefined ? {} : { reasoning: reasoning as Reasoning }),
+        ...(hasAccounts ? { accounts } : {}),
+      },
+    });
+    io.out(
+      `Updated ${updated.id}${updated.name === null ? '' : ` (${updated.name})`} on ${updated.provider}/${updated.modelId}.`,
+    );
   });
 }
 

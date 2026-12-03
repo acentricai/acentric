@@ -21,9 +21,25 @@ import type { AnySubagent, Subagent } from './subagent.ts';
 import type { AnyTool, Tool } from './tool.ts';
 import type { WebSearch } from './web-search.ts';
 
+/** Per-provider overrides of provider options and compaction numbers. */
+export type ProviderConfig<P extends Provider = Provider> = {
+  /** Overrides top-level `webSearch` for this provider. `false` disables it. */
+  readonly webSearch?: WebSearch<P> | false;
+  /** Overrides top-level `compactionSettings` for this provider, by model ID. */
+  readonly compactionSettings?: CompactionSettings<P>;
+};
+
 /**
- * What a developer gives to define an agent. `P` is its provider. `TConfig` is its actors'
- * configuration, as the `configuration` schema returns it, and `TConfigInput` as a caller
+ * The providers an agent may run on, in order: a non-empty list, or an object of per-provider
+ * settings keyed by provider ID. The first is the agent's default (used when a subagent is
+ * spawned without naming a provider).
+ */
+export type AgentProviders<P extends Provider = Provider> =
+  readonly [P, ...P[]] | { readonly [K in P]: ProviderConfig<K> };
+
+/**
+ * What a developer gives to define an agent. `P` are its allowed providers. `TConfig` is its
+ * actors' configuration, as the `configuration` schema returns it, and `TConfigInput` as a caller
  * gives it. `TInputs` are the schemas of its inputs, by type, `TTools` the schemas of its
  * tools, in order, and `TSubs` the schemas of what its subagents are spawned with. `M` is
  * whether its actors work on a machine. All seven are inferred.
@@ -39,8 +55,11 @@ export type AgentOptions<
   TSubs extends readonly unknown[] = readonly unknown[],
   M extends boolean = false,
 > = {
-  /** The provider of the agent's model, by its ID. It is the same for as long as the agent is. */
-  readonly provider: P;
+  /**
+   * The providers the agent may run on, in order: a non-empty list, or an object with
+   * per-provider settings. The first is the default.
+   */
+  readonly providers: AgentProviders<P>;
   /**
    * Whether its actors work on a machine: each is created with one when `true`, and none is
    * when `false`, which it is without this. Its code's context has the machine's files.
@@ -100,14 +119,14 @@ export type AgentOptions<
  * An agent definition.
  *
  *     export default new Agent({
- *       provider: 'anthropic',
+ *       providers: ['anthropic', 'openai'],
  *       instructions: 'You review changes.',
  *     });
  *
  * Instructions made for each actor:
  *
  *     export default new Agent({
- *       provider: 'anthropic',
+ *       providers: ['anthropic'],
  *       configuration: z.object({ repo: z.string() }),
  *       machine: true,
  *       instructions: ({ configuration, machine }) =>
@@ -124,7 +143,7 @@ export class Agent<
   TSubs extends readonly unknown[] = readonly unknown[],
   M extends boolean = false,
 > {
-  readonly provider: P;
+  readonly providers: AgentProviders<P>;
   readonly machine: M;
   readonly instructions: Instructions<TConfig, M>;
   readonly configuration: Schema<TConfig, TConfigInput> | undefined;
@@ -138,7 +157,7 @@ export class Agent<
   readonly secrets: readonly string[];
 
   constructor(options: AgentOptions<P, TConfig, TInputs, TConfigInput, TTools, TSubs, M>) {
-    this.provider = options.provider;
+    this.providers = options.providers;
     this.machine = (options.machine ?? false) as M;
     this.instructions = options.instructions;
     this.configuration = options.configuration;

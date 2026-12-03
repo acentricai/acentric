@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { NO_MACHINE } from '@acentric/core';
 import type { CallContext, CallResult } from '@acentric/core';
-import { BUNDLE_PROTOCOL, makeId } from '@acentric/protocol';
+import { BUNDLE_PROTOCOL, SUPPORTED_BUNDLE_PROTOCOLS, makeId } from '@acentric/protocol';
 import type { DeploymentId, Json } from '@acentric/protocol';
 
 import { BundleError, IsolateExecutor, UnsupportedProtocol } from '../src/index.ts';
@@ -30,6 +30,7 @@ const context: CallContext = {
   actorName: null,
   externalId: null,
   configuration: null,
+  provider: 'fake',
   modelId: 'fake-1',
   reasoning: 'medium',
   machine: null,
@@ -137,7 +138,9 @@ describe('code kept apart', () => {
     });
     const newer = `export default { [Symbol.for('acentric.bundle')]: { protocol: ${String(BUNDLE_PROTOCOL + 1)}, describe() { return {}; }, call() {} } };`;
     await expect(load(newer)).rejects.toBeInstanceOf(UnsupportedProtocol);
-    await expect(load(newer)).rejects.toThrow(/this engine runs 1/);
+    await expect(load(newer)).rejects.toThrow(
+      new RegExp(`this engine runs ${SUPPORTED_BUNDLE_PROTOCOLS.join(', ')}`),
+    );
     // A schema written by hand: it says what it takes, and takes anything.
     const schema =
       '{ "~standard": { validate: (value) => ({ value }), jsonSchema: { input: () => ({ type: "object" }) } } }';

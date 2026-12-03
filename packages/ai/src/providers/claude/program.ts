@@ -4,7 +4,8 @@
 
 import { spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { mkdirSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 /** Where Claude Code is, and what it runs with. */
@@ -58,14 +59,42 @@ export function envOf(program: Program, home: string): { [name: string]: string 
   return env;
 }
 
+/**
+ * Ensures the account's isolated home folder exists. On macOS, symlinks `Library/Keychains` to
+ * the host user's keychains folder so Claude Code can store its per-`CLAUDE_CONFIG_DIR` OAuth
+ * credentials in the macOS login keychain without hitting "Keychain Not Found".
+ */
+export function ensureHome(program: Program, home: string): string {
+  const folder = folderOf(program, home);
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  if (process.platform === 'darwin') {
+    const hostHome = program.env['HOME'] ?? homedir();
+    const hostKeychains = join(hostHome, 'Library', 'Keychains');
+    const target = join(folder, 'Library', 'Keychains');
+    if (hostHome !== folder && existsSync(hostKeychains)) {
+      let linked = false;
+      try {
+        lstatSync(target);
+        linked = true;
+      } catch {
+        // Not created yet.
+      }
+      if (!linked) {
+        mkdirSync(join(folder, 'Library'), { recursive: true, mode: 0o700 });
+        symlinkSync(hostKeychains, target);
+      }
+    }
+  }
+  return folder;
+}
+
 /** Runs Claude Code for an account, with its folder made if it is not there. */
 export function run(
   program: Program,
   home: string,
   args: readonly string[],
 ): ChildProcessWithoutNullStreams {
-  const folder = folderOf(program, home);
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const folder = ensureHome(program, home);
   // There is no browser to open here: the person opens the link where they are.
   const env = { ...envOf(program, home), BROWSER: 'true' };
   return spawn(program.binary, args, { env, cwd: folder, stdio: ['pipe', 'pipe', 'pipe'] });

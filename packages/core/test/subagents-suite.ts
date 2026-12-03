@@ -126,7 +126,14 @@ export function subagentsSuite(name: string, open: () => Promise<Store>): void {
       const lead = await deploy('lead');
       await deploy('helper');
       await deploy('plain');
-      const actor = (await one.it.createActor({ agent: lead.agent.id })).actor;
+      const actor = (
+        await one.it.createActor({
+          agent: lead.agent.id,
+          provider: 'fake',
+          modelId: 'fake-1',
+          reasoning: 'medium',
+        })
+      ).actor;
       return { one, sent, actor, say: (text: string) => one.say(actor.id, text) };
     };
     type Made = Awaited<ReturnType<typeof setup>>;
@@ -236,7 +243,14 @@ export function subagentsSuite(name: string, open: () => Promise<Store>): void {
 
         // One created from outside, of an agent that lists none, has neither.
         const plain = await made.one.it.findAgent('plain');
-        const alone = (await made.one.it.createActor({ agent: plain?.id as never })).actor;
+        const alone = (
+          await made.one.it.createActor({
+            agent: plain?.id as never,
+            provider: 'fake',
+            modelId: 'fake-1',
+            reasoning: 'medium',
+          })
+        ).actor;
         await made.one.say(alone.id, 'Hello.');
         await quiet(made);
         expect(made.sent.at(-1)?.tools.map((tool) => tool.name)).toEqual([
@@ -591,6 +605,9 @@ export function subagentsSuite(name: string, open: () => Promise<Store>): void {
         const machine = added?.machine.id as MachineId;
         const { actor } = await one.it.createActor({
           agent: deployed.get('lead') as never,
+          provider: 'fake',
+          modelId: 'fake-1',
+          reasoning: 'medium',
           machine: { id: machine, cwd: '~/work', env: { ORDERS_API_KEY: 'sk-secret-value' } },
         });
         return { one, actor, machine };

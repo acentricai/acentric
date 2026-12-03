@@ -27,11 +27,17 @@ import type { ActorId, AgentDefinition, BodyOf, Json } from '@acentric/protocol'
 import { Streams, createApp } from '../src/index.ts';
 
 export const ADMIN = 'the-key-this-engine-was-started-with';
-export const MANIFEST = { protocol: 1, sdk: '0.15.0' };
+export const MANIFEST = { protocol: 2, sdk: '0.15.0' };
 export const BASE = 'http://engine.test';
+/** Required actor creation fields for the test's `fake` provider. */
+export const FAKE_ACTOR = {
+  provider: 'fake',
+  modelId: 'fake-1',
+  reasoning: 'medium',
+} as const;
 
 const definition: AgentDefinition = {
-  provider: 'fake',
+  providers: ['fake'],
   instructions: 'You answer questions about orders.',
   configuration: null,
   tools: [
@@ -84,9 +90,13 @@ const AGENTS: { [code: string]: InlineAgent } = {
     },
     functions,
   },
-  // A lead whose code says which model account a subagent of `billing` is given: the one the
-  // model names.
-  'lead@accounts': {
+  // A billing agent that runs on `fake` or `other` (with `fake` as default).
+  'billing@multi': {
+    definition: { ...definition, providers: ['fake', 'other'], instructions: 'You bill.' },
+    functions,
+  },
+  // A lead whose code says which model provider a subagent of `billing` runs on.
+  'lead@providers': {
     definition: {
       ...definition,
       instructions: 'You lead.',
@@ -95,17 +105,17 @@ const AGENTS: { [code: string]: InlineAgent } = {
         {
           name: 'billing-on',
           agent: 'billing',
-          description: 'Bills an order, on an account.',
+          description: 'Bills an order, on a provider.',
           creates: true,
-          schema: { type: 'object', properties: { account: { type: 'string' } } },
+          schema: { type: 'object', properties: { provider: { type: 'string' } } },
         },
       ],
     },
     functions: {
       ...functions,
       'subagents.billing-on.create': (params: Json) => {
-        const { account } = (params ?? {}) as { account?: string };
-        return account === undefined ? {} : { account };
+        const { provider } = (params ?? {}) as { provider?: string };
+        return provider === undefined ? {} : { provider };
       },
     },
   },
@@ -152,6 +162,11 @@ export async function api(
   });
   const providers = new Providers([
     fakeProvider(runner, { keys: [MODEL_KEY, OTHER_MODEL_KEY] }),
+    {
+      ...fakeProvider(runner, { keys: [MODEL_KEY, OTHER_MODEL_KEY] }),
+      id: 'other',
+      label: 'Other',
+    },
     ...(options.chatgpt === undefined ? [] : [chatgpt]),
     ...(options.claude === undefined ? [] : [options.claude]),
   ]);
@@ -172,8 +187,8 @@ export async function api(
     store,
     // An engine that seals nothing has no account: its model is called without one.
     runner: sealing ? accountRunners(accounts) : runner,
-    // As the server: each actor is given an account of its provider when it is created.
-    ...(sealing ? { accountOf: (provider, wanted) => accounts.choose(provider, wanted) } : {}),
+    // As the server: each actor resolves its accounts when it is created.
+    ...(sealing ? { accountsOf: (provider, given) => accounts.resolve(provider, given) } : {}),
     providers,
     executor: new InlineExecutor(AGENTS),
     secrets,

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { calls, says } from '@acentric/ai/testing';
 
-import { OTHER_MODEL_KEY, api, refusal } from './api.ts';
+import { FAKE_ACTOR, MODEL_KEY, OTHER_MODEL_KEY, api, refusal } from './api.ts';
 
 /** A server with a lead that has spawned a worker, of another agent, and sent it a message. */
 async function withTree() {
@@ -21,7 +21,7 @@ async function withTree() {
   await deploy('billing', 'billing@1');
   const { actor } = await admin.call('actors.create', {
     params: { agent: lead.agent.id },
-    body: {},
+    body: { ...FAKE_ACTOR },
   });
   await say(actor.id, 'Bill order 4411.');
   await engine.settled();
@@ -48,7 +48,7 @@ describe('the actors an actor spawned', () => {
     expect(failures).toEqual([]);
   });
 
-  it('are given the account of the actor that spawned them, of the same provider', async () => {
+  it('inherit the accounts map of the actor that spawned them', async () => {
     const one = await api([
       calls({ id: 'c1', name: 'spawn_agent', arguments: { agent: 'billing', name: 'worker' } }),
       says('Spawned.'),
@@ -61,54 +61,55 @@ describe('the actors an actor spawned', () => {
     await deploy('billing', 'billing@1');
     const { actor } = await admin.call('actors.create', {
       params: { agent: lead.agent.id },
-      body: { account: own.id },
+      body: { ...FAKE_ACTOR, accounts: { fake: own.id } },
     });
     await say(actor.id, 'Bill order 4411.');
     await engine.settled();
     const [worker] = (await admin.call('actors.subagents', { params: { actor: actor.id } })).items;
     // Not the provider's default: the one its spawner was given.
     expect(account?.id).not.toBe(own.id);
-    expect(worker?.account).toBe(own.id);
+    expect(worker?.accounts).toEqual({ fake: own.id });
   });
 
-  it('are given the account their agent’s code names, by its name or its ID, or else as before', async () => {
-    let ownId = '';
-    const spawn = (id: string, name: string, account?: string) =>
+  it('run on the provider their agent’s code chooses, using the spawner’s account for that provider', async () => {
+    const spawn = (id: string, name: string, provider?: string) =>
       calls({
         id,
         name: 'spawn_agent',
         arguments: {
           agent: 'billing-on',
           name,
-          params: account === undefined ? {} : { account },
+          params: provider === undefined ? {} : { provider },
         },
       });
     const one = await api([
-      spawn('c1', 'by-name', 'own'),
-      () => spawn('c2', 'by-id', ownId),
-      spawn('c3', 'nowhere', 'nobody'),
-      spawn('c4', 'unsaid'),
+      spawn('c1', 'on-other', 'other'),
+      spawn('c2', 'disallowed', 'openai'),
+      spawn('c3', 'unsaid'),
       says('Spawned.'),
     ]);
     const { admin, deploy, say, engine, account, failures } = one;
-    const own = await admin.call('accounts.create', {
-      body: { provider: 'fake', name: 'own', apiKey: OTHER_MODEL_KEY },
+    const otherAcc = await admin.call('accounts.create', {
+      body: { provider: 'other', name: 'other-main', apiKey: MODEL_KEY },
     });
-    ownId = own.id;
-    const lead = await deploy('lead', 'lead@accounts');
-    await deploy('billing', 'billing@1');
+    const otherSpare = await admin.call('accounts.create', {
+      body: { provider: 'other', name: 'other-spare', apiKey: OTHER_MODEL_KEY },
+    });
+    const lead = await deploy('lead', 'lead@providers');
+    await deploy('billing', 'billing@multi');
     const { actor } = await admin.call('actors.create', {
       params: { agent: lead.agent.id },
-      body: {},
+      body: { ...FAKE_ACTOR, accounts: { other: otherSpare.id } },
     });
     await say(actor.id, 'Bill order 4411.');
     await engine.settled();
     const spawned = (await admin.call('actors.subagents', { params: { actor: actor.id } })).items;
     const of = (name: string) => spawned.find((child) => child.parent?.name === name);
-    expect(of('by-name')?.account).toBe(own.id);
-    expect(of('by-id')?.account).toBe(own.id);
-    // A name that is no account's creates nothing, and the model is told why.
-    expect(of('nowhere')).toBeUndefined();
+    expect(otherAcc.id).not.toBe(otherSpare.id);
+    expect(of('on-other')?.provider).toBe('other');
+    expect(of('on-other')?.accounts['other']).toBe(otherSpare.id);
+    // A provider the subagent does not allow creates nothing, and the model is told why.
+    expect(of('disallowed')).toBeUndefined();
     const { items } = await admin.call('messages.list', {
       params: { actor: actor.id },
       query: { limit: 200 },
@@ -117,9 +118,10 @@ describe('the actors an actor spawned', () => {
       .map((item) => item.message)
       .filter((message) => message.role === 'tool_result')
       .map((message) => (message.content as { text?: string }[]).map((part) => part.text).join(''));
-    expect(told).toContain('billing-on could not be created: There is no model account nobody');
-    // Said nothing of, it has its spawner's, which is the provider's default here.
-    expect(of('unsaid')?.account).toBe(account?.id);
+    expect(told.some((line) => line.includes('openai is not allowed'))).toBe(true);
+    // Said nothing of, it uses the subagent's first declared provider (`fake`).
+    expect(of('unsaid')?.provider).toBe('fake');
+    expect(of('unsaid')?.accounts['fake']).toBe(account?.id);
     expect(failures).toEqual([]);
   });
 
@@ -134,7 +136,7 @@ describe('the actors an actor spawned', () => {
     const { admin, keyed, actor, worker, deploy } = await withTree();
     const other = await admin.call('actors.create', {
       params: { agent: (await deploy('orders')).agent.id },
-      body: {},
+      body: { ...FAKE_ACTOR },
     });
     const permissions = ['actors:read', 'actors:send', 'actors:stop'] as const;
     const ofLead = await keyed({

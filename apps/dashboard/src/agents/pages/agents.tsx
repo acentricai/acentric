@@ -41,7 +41,6 @@ const columns: Column<Agent>[] = [
     name: 'Version',
     cell: (agent) => <span className="mono">{version(agent.latestDeployment.version)}</span>,
   },
-  { name: 'Provider', cell: (agent) => <span className="mono agent-model">{agent.provider}</span> },
   { name: 'Created', cell: (agent) => <Ago at={agent.createdAt} /> },
 ];
 

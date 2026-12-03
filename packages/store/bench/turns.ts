@@ -33,7 +33,7 @@ const TURNS = numberOf('turns', 5);
 const FULL_FSYNC = args.includes('--full-fsync');
 
 const definition: AgentDefinition = {
-  provider: 'fake',
+  providers: ['fake'],
   instructions: 'You look things up.',
   configuration: null,
   tools: [
@@ -72,11 +72,18 @@ async function run(groupCommit: boolean) {
   });
   const { agent } = await engine.deploy({
     agent: 'lookups',
-    manifest: { protocol: 1, sdk: '0.15.0' },
+    manifest: { protocol: 2, sdk: '0.15.0' },
     code: 'lookups@1',
   });
   const actors = await Promise.all(
-    Array.from({ length: ACTORS }, () => engine.createActor({ agent: agent.id })),
+    Array.from({ length: ACTORS }, () =>
+      engine.createActor({
+        agent: agent.id,
+        provider: 'fake',
+        modelId: 'fake-1',
+        reasoning: 'medium',
+      }),
+    ),
   );
   const before = await store.stats();
 

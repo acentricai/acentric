@@ -4,6 +4,8 @@
 
 import { z } from 'zod';
 
+import { accountIdSchema } from '../ids.ts';
+import { providerIdSchema } from '../messages.ts';
 import { timestampSchema } from '../primitives.ts';
 import { actorSchema } from './actors.ts';
 
@@ -32,6 +34,10 @@ export const compactionSchema = z
     /** How large the conversation was, in tokens, as its provider last counted it. */
     tokensBefore: z.number().int(),
     reason: compactionReasonSchema,
+    /** The provider that produced this compaction, when recorded. */
+    provider: providerIdSchema.optional(),
+    /** The model account that produced this compaction, when recorded. */
+    account: accountIdSchema.nullable().optional(),
     createdAt: timestampSchema,
   })
   .meta({ id: 'Compaction' });

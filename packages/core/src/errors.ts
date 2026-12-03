@@ -45,6 +45,12 @@ export class UnsupportedFeature extends EngineError {
   readonly code = 'unsupported_feature';
 }
 
+/** The provider asked for is not one the agent allows, or cannot take what the agent asks of it. */
+export class InvalidProvider extends EngineError {
+  override readonly name = 'InvalidProvider';
+  readonly code = 'invalid_request';
+}
+
 /** An actor's configuration failed its agent's schema. */
 export class InvalidConfiguration extends EngineError {
   override readonly name = 'InvalidConfiguration';

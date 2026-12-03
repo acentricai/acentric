@@ -26,7 +26,7 @@ export const idOf = (prefix: string, n: number) =>
 /** A definition as an agent's code says it, with what a test gives. */
 export function definitionOf(more: Partial<AgentDefinition> = {}): AgentDefinition {
   return {
-    provider: 'openai',
+    providers: ['openai'],
     instructions: 'You answer questions about orders.',
     configuration: null,
     tools: [],
@@ -65,7 +65,8 @@ export function actorFor(agent: Agent, n: number, more: Partial<Actor> = {}): Ac
     deployment: agent.activeDeployment,
     pinned: false,
     behind: null,
-    account: null,
+    provider: 'openai',
+    accounts: {},
     modelId: 'gpt-6.2-sol',
     reasoning: 'medium',
     configuration: null,
@@ -177,11 +178,20 @@ export function agentsArea(shared: Shared) {
       return json(200, { totals: totalsOf(spent.get(one.id) ?? 0, spent.has(one.id) ? 1 : 0) });
     }
     if (method === 'PATCH' && rest === '') {
-      const { version, env, ...more } = call.body as Record<string, unknown> & {
+      const { version, env, accounts, ...more } = call.body as Record<string, unknown> & {
         version?: number | 'active';
         env?: Record<string, string>;
+        accounts?: Record<string, Actor['accounts'][string] | null>;
       };
       Object.assign(one, more);
+      if (accounts !== undefined) {
+        const next = { ...one.accounts };
+        for (const [provider, id] of Object.entries(accounts)) {
+          if (id === null) delete next[provider];
+          else next[provider] = id;
+        }
+        one.accounts = next;
+      }
       if (env !== undefined && one.machine !== null) {
         one.machine = { ...one.machine, env: Object.keys(env).toSorted() };
       }
@@ -305,8 +315,10 @@ export function agentsArea(shared: Shared) {
       const body = call.body as Partial<Actor> & { machine?: { id: string; cwd: string } };
       const one = actorFor(agent, made, {
         name: (body.name as string | undefined) ?? null,
+        ...(body.provider === undefined ? {} : { provider: body.provider }),
         ...(body.modelId === undefined ? {} : { modelId: body.modelId }),
-        ...(body.account === undefined ? {} : { account: body.account }),
+        ...(body.reasoning === undefined ? {} : { reasoning: body.reasoning }),
+        ...(body.accounts === undefined ? {} : { accounts: body.accounts }),
         ...(body.machine === undefined
           ? {}
           : { machine: { id: body.machine.id as never, cwd: body.machine.cwd, env: [] } }),
@@ -344,7 +356,6 @@ export function agentsArea(shared: Shared) {
       const agent: Agent = {
         id: idOf('agt', n) as Agent['id'],
         name,
-        provider: definitionOf().provider,
         activeDeployment: ref,
         latestDeployment: ref,
         createdAt: NOW - 86_400_000,

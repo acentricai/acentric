@@ -190,7 +190,12 @@ describe('a sandbox at Docker', () => {
     // An actor's model runs commands there with bash, as on any machine.
     const { actor } = await client.call('actors.create', {
       params: { agent: agentId as never },
-      body: { machine: { id: sandbox.machine.id, cwd: '~' } },
+      body: {
+        provider: 'fake',
+        modelId: 'fake-1',
+        reasoning: 'medium',
+        machine: { id: sandbox.machine.id, cwd: '~' },
+      },
     });
     const turn = async (command: string): Promise<string> => {
       let asked = false;

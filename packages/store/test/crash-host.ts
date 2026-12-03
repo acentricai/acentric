@@ -46,7 +46,7 @@ function point(kind: string): void {
 }
 
 const definition: AgentDefinition = {
-  provider: 'fake',
+  providers: ['fake'],
   instructions: 'You look things up.',
   configuration: null,
   tools: [
@@ -110,10 +110,16 @@ const engine = new Engine({
 // newest already, so nothing is made after the first.
 const { agent } = await engine.deploy({
   agent: 'lookups',
-  manifest: { protocol: 1, sdk: '0.15.0' },
+  manifest: { protocol: 2, sdk: '0.15.0' },
   code: 'lookups@1',
 });
-const { actor } = await engine.createActor({ agent: agent.id, externalId: 'the-one-actor' });
+const { actor } = await engine.createActor({
+  agent: agent.id,
+  provider: 'fake',
+  modelId: 'fake-1',
+  reasoning: 'medium',
+  externalId: 'the-one-actor',
+});
 
 const recovered = await engine.recover();
 for (const text of ['first', 'second']) {

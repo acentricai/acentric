@@ -35,9 +35,10 @@ An **actor** is one running instance of an agent: one conversation, with its own
 support agent might have an actor for each customer; a code reviewer an actor for each
 repository.
 
-- An actor is made with `acentric actors create` or `POST /v1/agents/{agent}/actors`. It can be
-  given a name, your own **external ID** (so creating it again gives the same one back), a
-  model, a reasoning level, a **configuration** the agent's schema checks, and a machine.
+- An actor is made with `acentric actors create` or `POST /v1/agents/{agent}/actors`. It is
+  given a provider, a model, a reasoning level, and optionally a name, your own **external ID**
+  (so creating it again gives the same one back), model accounts by provider, a **configuration**
+  the agent's schema checks, and a machine.
 - It lives in the database. It has no process of its own while it waits, so an engine can
   hold far more actors than are working at any one time.
 - It is `idle` between turns, `working` in one, or `archived`, when it takes nothing until it
@@ -109,8 +110,8 @@ An actor can also **schedule** a note to itself, which wakes it at a later time.
 
 The engine calls a provider's models (OpenAI, Anthropic, Fireworks, ChatGPT plans, Claude plans)
 with a **model account**: a key, or a signed-in plan, that the engine keeps sealed. An agent
-belongs to one provider, and each actor is given an account of that provider when it is
-created. See [Model accounts](self-hosting/model-accounts.md).
+declares which providers it may run on, and each actor chooses its provider and inherits a
+provider-to-account map for itself and its subagents. See [Model accounts](self-hosting/model-accounts.md).
 
 ## Secrets
 

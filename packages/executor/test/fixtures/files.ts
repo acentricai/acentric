@@ -4,7 +4,7 @@ import { Agent } from '@acentric/agent';
 import { z } from 'zod';
 
 export default new Agent({
-  provider: 'fake',
+  providers: ['fake'],
   instructions: 'You keep files.',
   machine: true,
   tools: [

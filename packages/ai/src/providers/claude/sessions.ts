@@ -42,12 +42,12 @@ import type {
 } from '@acentric/protocol';
 
 import { parts } from '../../anthropic/request.ts';
-import { toolCalls } from '../../anthropic/read.ts';
+import { outputText, toolCalls } from '../../anthropic/read.ts';
 import { ModelFailure } from '../../failure.ts';
 import type { FailureKind } from '../../failure.ts';
 import type { SessionLog } from '../../provider.ts';
 import type { ModelAnswer, ModelStep } from '../../runner.ts';
-import { envOf, folderOf, status } from './program.ts';
+import { ensureHome, envOf, folderOf, status } from './program.ts';
 import type { Program } from './program.ts';
 import type {
   ClaudeSdk,
@@ -568,6 +568,11 @@ export class ClaudeSessions {
     for (const id of this.#live.keys()) this.#close(id);
   }
 
+  /** Stops one conversation's live process, e.g. when the actor switches away from Claude. */
+  drop(conversation: string): void {
+    this.#close(conversation);
+  }
+
   /** One call of the model, on the conversation's session. */
   async run(
     step: ModelStep,
@@ -703,48 +708,80 @@ export class ClaudeSessions {
       const answer = messages[last];
       const [kept] = await log.read(SESSION_STREAM);
       const id = kept?.['sessionId'];
-      if (typeof id !== 'string' || answer?.id === undefined) {
-        throw failure(
-          'This conversation was not had on Claude, so there is no session of the Claude Agent SDK to go on with',
-          'invalid_request',
-        );
-      }
-      sessionId = id;
-      const calls = callIdsOf(answer);
-      const after = messages.slice(last + 1);
-      const results: ToolResultMessage[] = [
-        ...after.filter(
-          (message): message is ToolResultMessage =>
-            message.role === 'tool_result' && calls.has(message.toolCallId),
-        ),
-        // Claude Code's result of a search of its own is after the answer, and so is dropped.
-        ...searchIdsOf(answer).map((callId): ToolResultMessage => ({
-          role: 'tool_result',
-          toolCallId: callId,
-          toolName: SDK_SEARCH,
-          content: [{ type: 'text', text: 'The search was cut off. Search again if you need it.' }],
-          isError: true,
-        })),
-      ];
-      rewind = { at: answer.id, results };
-      tail = after.filter(
-        (message) => !(message.role === 'tool_result' && calls.has(message.toolCallId)),
-      );
-      if (results.length > 0 && !tail.some(toldToModel)) {
-        // The results are in the transcript, and a turn needs something new to start on.
-        tail = [
-          ...tail,
-          {
-            role: 'user',
-            content: [{ type: 'text', text: 'The results of your tool calls are above: go on.' }],
-          },
+      if (
+        typeof id === 'string' &&
+        answer?.role === 'assistant' &&
+        answer.id !== undefined &&
+        answer.provider === PROVIDER
+      ) {
+        sessionId = id;
+        const calls = callIdsOf(answer);
+        const after = messages.slice(last + 1);
+        const results: ToolResultMessage[] = [
+          ...after.filter(
+            (message): message is ToolResultMessage =>
+              message.role === 'tool_result' && calls.has(message.toolCallId),
+          ),
+          // Claude Code's result of a search of its own is after the answer, and so is dropped.
+          ...searchIdsOf(answer).map((callId): ToolResultMessage => ({
+            role: 'tool_result',
+            toolCallId: callId,
+            toolName: SDK_SEARCH,
+            content: [
+              { type: 'text', text: 'The search was cut off. Search again if you need it.' },
+            ],
+            isError: true,
+          })),
         ];
+        rewind = { at: answer.id, results };
+        tail = after.filter(
+          (message) => !(message.role === 'tool_result' && calls.has(message.toolCallId)),
+        );
+        if (results.length > 0 && !tail.some(toldToModel)) {
+          // The results are in the transcript, and a turn needs something new to start on.
+          tail = [
+            ...tail,
+            {
+              role: 'user',
+              content: [{ type: 'text', text: 'The results of your tool calls are above: go on.' }],
+            },
+          ];
+        }
+      } else {
+        // Fresh handoff into Claude from another provider (no Claude session in the log yet):
+        // start a new session seeded with serialized prior history prepended to the first new
+        // message so Claude Code receives both prior context and the new prompt in one turn.
+        sessionId = randomUUID();
+        await log.clear();
+        await log.replace(SESSION_STREAM, [{ sessionId }]);
+        const after = messages.slice(last + 1);
+        const handoff = serializeHandoff(messages.slice(0, last + 1), after);
+        const fresh = after.filter(toldToModel);
+        if (fresh.length === 0) {
+          tail =
+            handoff === ''
+              ? []
+              : [
+                  {
+                    role: 'user' as const,
+                    content: [{ type: 'text' as const, text: `${handoff}\n\nContinue.` }],
+                  },
+                ];
+        } else {
+          const [first, ...rest] = fresh as [Message, ...Message[]];
+          const prefix = handoff === '' ? [] : [{ type: 'text' as const, text: `${handoff}\n\n` }];
+          const content =
+            first.role === 'user' || first.role === 'system'
+              ? [...prefix, ...first.content]
+              : prefix;
+          tail = [{ role: 'user' as const, content }, ...rest];
+        }
       }
     }
 
     this.#makeRoom();
     const session = new Session(key, sessionId, home);
-    session.lastAnswer = last === -1 ? undefined : messages[last]?.id;
+    session.lastAnswer = rewind === undefined ? undefined : messages[last]?.id;
     const tools = step.tools.filter((tool): tool is FunctionTool => tool.type === 'function');
     const server = new ToolServer(SERVER, tools, ({ toolUseId }) => {
       if (toolUseId === undefined) {
@@ -757,6 +794,7 @@ export class ClaudeSessions {
     });
     const { program, workDir, sdk } = this.#options;
     mkdirSync(workDir, { recursive: true });
+    ensureHome(program, home);
     const env = { ...envOf(program, home), ...SET };
     const search = searches(step);
     const compactAt = step.compactAt;
@@ -952,6 +990,63 @@ export class ClaudeSessions {
 /** Whether a message is one that is said to the model: a person's, or a notice. */
 function toldToModel(message: Message): boolean {
   return message.role === 'user' || message.role === 'system';
+}
+
+/** Max characters of prior history carried into a fresh Claude handoff session. */
+const HANDOFF_MAX_CHARS = 200_000;
+const HANDOFF_TOOL_RESULT_CHARS = 4_000;
+
+/**
+ * Serializes prior projected conversation history into a readable opening context block when
+ * starting a fresh Claude Code session for an actor that switched from another provider.
+ */
+function serializeHandoff(history: readonly Message[], after: readonly Message[]): string {
+  const trailingResults = after.filter((m): m is ToolResultMessage => m.role === 'tool_result');
+  const all = [...history, ...trailingResults];
+  const lines: string[] = [];
+  for (const message of all) {
+    switch (message.role) {
+      case 'user':
+      case 'system': {
+        const text = message.content
+          .map((part) => (part.type === 'text' ? part.text : `[${part.type}]`))
+          .join('');
+        if (text !== '') lines.push(`[${message.role === 'user' ? 'User' : 'System'}]: ${text}`);
+        break;
+      }
+      case 'assistant': {
+        const text = outputText(message.content);
+        if (text !== '') lines.push(`[Assistant]: ${text}`);
+        const calls = toolCalls(message.content).map(
+          (call) => `${call.name}(${JSON.stringify(call.arguments)})`,
+        );
+        if (calls.length > 0) lines.push(`[Assistant tool calls]: ${calls.join('; ')}`);
+        break;
+      }
+      case 'tool_result': {
+        const text = message.content
+          .map((part) => (part.type === 'text' ? part.text : `[${part.type}]`))
+          .join('');
+        if (text === '') break;
+        lines.push(
+          `[Tool result (${message.toolName})]: ${
+            text.length <= HANDOFF_TOOL_RESULT_CHARS
+              ? text
+              : `${text.slice(0, HANDOFF_TOOL_RESULT_CHARS)}\n[... ${String(text.length - HANDOFF_TOOL_RESULT_CHARS)} more characters truncated]`
+          }`,
+        );
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  if (lines.length === 0) return '';
+  let body = lines.join('\n\n');
+  if (body.length > HANDOFF_MAX_CHARS) {
+    body = `[... earlier conversation truncated ...]\n\n${body.slice(-HANDOFF_MAX_CHARS)}`;
+  }
+  return `Prior conversation history before continuing in this session:\n\n<conversation-history>\n${body}\n</conversation-history>`;
 }
 
 /** Whether a session has the engine's conversation as it is: its last answer where it put it. */

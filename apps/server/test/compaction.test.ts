@@ -7,7 +7,7 @@ import { ModelFailure } from '@acentric/ai';
 import { says } from '@acentric/ai/testing';
 import type { Scripted } from '@acentric/ai/testing';
 
-import { api, refusal } from './api.ts';
+import { FAKE_ACTOR, api, refusal } from './api.ts';
 
 /** A server with an actor that has had two turns, whose agent keeps little of a conversation as it is. */
 async function withTalk(...more: (string | Scripted)[]) {
@@ -18,7 +18,10 @@ async function withTalk(...more: (string | Scripted)[]) {
   ]);
   const { admin, deploy, say } = one;
   const { agent } = await deploy('orders', 'orders@small');
-  const { actor } = await admin.call('actors.create', { params: { agent: agent.id }, body: {} });
+  const { actor } = await admin.call('actors.create', {
+    params: { agent: agent.id },
+    body: { ...FAKE_ACTOR },
+  });
   await say(actor.id, 'Why two refunds?');
   await say(actor.id, 'And order 7?');
   return { ...one, actor, params: { actor: actor.id } };
@@ -26,7 +29,7 @@ async function withTalk(...more: (string | Scripted)[]) {
 
 describe('compacting an actor’s conversation', () => {
   it('is done when asked, and answers with the actor and what was compacted', async () => {
-    const { admin, params, actor, runner, failures } = await withTalk('## Goal\nRefunds.');
+    const { admin, params, actor, account, runner, failures } = await withTalk('## Goal\nRefunds.');
     const done = await admin.call('actors.compact', { params });
     expect(done.actor).toMatchObject({ id: actor.id, status: 'idle', lastTurn: { end: 'ok' } });
     expect(done.compacted).toEqual({
@@ -35,6 +38,8 @@ describe('compacting an actor’s conversation', () => {
       keepFromSeq: 4,
       tokensBefore: 0,
       reason: 'asked',
+      provider: 'fake',
+      account: account?.id ?? null,
       createdAt: expect.any(Number) as number,
     });
     // Its model was asked for a summary, with no tools.
@@ -95,7 +100,10 @@ describe('compacting an actor’s conversation', () => {
   it('is refused while the actor is in a turn', async () => {
     const { admin, deploy, engine } = await api([() => new Promise(() => {})]);
     const { agent } = await deploy('orders', 'orders@small');
-    const { actor } = await admin.call('actors.create', { params: { agent: agent.id }, body: {} });
+    const { actor } = await admin.call('actors.create', {
+      params: { agent: agent.id },
+      body: { ...FAKE_ACTOR },
+    });
     const params = { actor: actor.id };
     await admin.call('inputs.send', { params, body: { type: 'message', payload: { text: 'Hi' } } });
     await expect

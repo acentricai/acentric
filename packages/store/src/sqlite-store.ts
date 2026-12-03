@@ -747,6 +747,19 @@ export class SqliteStore implements Store {
     return this.#write.ask('setActorEnv' satisfies Operation, actor, names, sealed);
   }
 
+  setActorAccounts(
+    actor: ActorId,
+    accounts: { readonly [provider: string]: AccountId },
+    bumpReasoningFrom = false,
+  ): Promise<boolean> {
+    return this.#write.ask(
+      'setActorAccounts' satisfies Operation,
+      actor,
+      accounts,
+      bumpReasoningFrom,
+    );
+  }
+
   findActor(agent: AgentId, externalId: string): Promise<ActorRecord | undefined> {
     return this.#write.ask('findActor' satisfies Operation, agent, externalId);
   }

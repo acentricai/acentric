@@ -8,6 +8,7 @@ import type { ToolCall } from '@acentric/ai';
 
 import type { UsageRecord } from './usage.ts';
 import type {
+  AccountId,
   Actor,
   ActorStatus,
   Compaction,
@@ -17,6 +18,7 @@ import type {
   Json,
   Message,
   Name,
+  ProviderId,
   Reasoning,
   ToolResultMessage,
   TurnEnd,
@@ -85,8 +87,10 @@ export type ActorRecord = {
 /** What of an actor a step changes besides its turn. A field that is absent stays as it is. */
 export type ActorPatch = {
   readonly name?: Name | null;
+  readonly provider?: ProviderId;
   readonly modelId?: string;
   readonly reasoning?: Reasoning;
+  readonly accounts?: { readonly [provider: string]: AccountId };
   readonly configuration?: Json | null;
   readonly configurationGiven?: Json | null;
   readonly instructions?: string | null;
@@ -170,6 +174,9 @@ export function applyChange(
     reasoningSent:
       change.set?.reasoningSent === undefined ? record.reasoningSent : change.set.reasoningSent,
     sent: change.sent === null ? record.sent : change.sent.fingerprint,
-    reasoningFrom: change.sent === null ? record.reasoningFrom : change.sent.reasoningFrom,
+    reasoningFrom:
+      change.sent === null
+        ? record.reasoningFrom
+        : Math.max(record.reasoningFrom, change.sent.reasoningFrom),
   };
 }

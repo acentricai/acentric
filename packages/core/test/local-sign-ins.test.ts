@@ -94,7 +94,10 @@ function world() {
     return signIns.finish(BY, signIn.id, 'good-code');
   };
   const call = async (account: string) => {
-    const { runner } = await accounts.access({ account } as Actor, 'plan');
+    const { runner } = await accounts.access(
+      { accounts: { plan: account } } as unknown as Actor,
+      'plan',
+    );
     return runner.run(step, new AbortController().signal);
   };
   return {

@@ -37,6 +37,7 @@ const context: CallContext = {
   actorName: null,
   externalId: null,
   configuration: null,
+  provider: 'fake',
   modelId: 'fake-1',
   reasoning: 'medium',
   machine: null,

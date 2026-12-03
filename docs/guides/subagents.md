@@ -12,7 +12,7 @@ deployed under:
 
 ```ts
 export default new Agent({
-  provider: 'anthropic',
+  providers: ['anthropic'],
   instructions: 'You plan the work, and hand research to researchers.',
   subagents: [
     {
@@ -60,13 +60,13 @@ subagents: [
 
 `schema` is what the model fills in when it spawns one. `create` returns:
 
-| Field           | Left out                                                                                   |
-| --------------- | ------------------------------------------------------------------------------------------ |
-| `machine`       | The spawning actor's machine and directory. `null` gives it none.                          |
-| `account`       | The spawning actor's model account when both agents are of one provider, else the default. |
-| `modelId`       | The subagent's own default model.                                                          |
-| `reasoning`     | The default.                                                                               |
-| `configuration` | None: the subagent's own schema fills in its defaults.                                     |
+| Field           | Left out                                                          |
+| --------------- | ----------------------------------------------------------------- |
+| `machine`       | The spawning actor's machine and directory. `null` gives it none. |
+| `provider`      | The subagent's first declared provider.                           |
+| `modelId`       | That provider's default model.                                    |
+| `reasoning`     | `medium`.                                                         |
+| `configuration` | None: the subagent's own schema fills in its defaults.            |
 
 One deployed agent can be listed more than once, each with its own `name` and `params`, such as
 a quick researcher and a thorough one.

@@ -14,7 +14,7 @@
 import type { ActorId, AgentId, MachineId } from './ids.ts';
 import type { Json } from './json.ts';
 import type { AgentDefinition } from './manifest.ts';
-import type { Reasoning } from './messages.ts';
+import type { ProviderId, Reasoning } from './messages.ts';
 
 export { BUNDLE_PROTOCOL } from './versions.ts';
 
@@ -51,6 +51,7 @@ export type BundleContext = {
   readonly externalId: string | null;
   /** The actor's configuration. Null for an agent that takes none. */
   readonly configuration: Json | null;
+  readonly provider: ProviderId;
   readonly modelId: string;
   readonly reasoning: Reasoning;
   /** The machine the actor works on. Null for an actor that has none, and before there is an actor. */

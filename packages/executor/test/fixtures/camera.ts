@@ -15,7 +15,7 @@ const picture = (fill: number) =>
   }) as const;
 
 export default new Agent({
-  provider: 'fake',
+  providers: ['fake'],
   instructions: 'You say what is in pictures.',
   tools: [
     {

@@ -407,14 +407,21 @@ export const handlers: Handlers = {
   },
   'actors.get': (asked) => actorOf(asked),
   'actors.update': async (asked, { engine }) => {
-    const { env, ...rest } = asked.body;
+    const { env, accounts, ...rest } = asked.body;
     const { id } = actorOf(asked);
-    // Its variables alone are changed at any time. Anything else is changed between turns.
-    if (env === undefined || Object.keys(defined(rest)).length > 0) {
-      const updated = await engine.updateActor(id, defined(rest));
-      if (env === undefined) return updated;
+    const betweenTurns = defined(rest);
+    let actor: Actor | undefined;
+    // Accounts and command env alone may be changed at any time. Anything else is between turns.
+    if (Object.keys(betweenTurns).length > 0 || (env === undefined && accounts === undefined)) {
+      actor = await engine.updateActor(id, {
+        ...betweenTurns,
+        ...(accounts === undefined ? {} : { accounts }),
+      });
+    } else if (accounts !== undefined) {
+      actor = await engine.setAccounts(id, accounts);
     }
-    return engine.setEnv(id, env);
+    if (env !== undefined) return engine.setEnv(id, env);
+    return actor as Actor;
   },
   'actors.archive': (asked, { engine }) => engine.archive(actorOf(asked).id),
   'actors.unarchive': (asked, { engine }) => engine.unarchive(actorOf(asked).id),

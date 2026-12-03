@@ -11,7 +11,6 @@ import type { ModelRunner, Providers } from '@acentric/ai';
 import {
   SUPPORTED_BUNDLE_PROTOCOLS,
   agentDefinitionSchema,
-  isId,
   supportsBundleProtocol,
 } from '@acentric/protocol';
 import type {
@@ -23,6 +22,7 @@ import type {
   Agent,
   AgentDefinition,
   AgentId,
+  AssistantMessage,
   BundleManifest,
   CallIssue,
   CompactResponse,
@@ -40,6 +40,7 @@ import type {
   MachineId,
   Name,
   PrincipalRef,
+  ProviderId,
   Reasoning,
   SystemMessage,
   Page,
@@ -48,7 +49,6 @@ import type {
   UserMessage,
 } from '@acentric/protocol';
 
-import { AccountNotFound } from './accounts.ts';
 import type { Access } from './accounts.ts';
 import { bashKind } from './bash.ts';
 import { codeKind } from './code.ts';
@@ -73,6 +73,7 @@ import {
   InvalidAgent,
   InvalidConfiguration,
   InvalidInput,
+  InvalidProvider,
   Unavailable,
   UnknownInput,
   UnsupportedFeature,
@@ -81,6 +82,7 @@ import {
 import { NO_MACHINE, contextOf, issuesText } from './executor.ts';
 import { compactionNumbers } from './compaction.ts';
 import { familyOf } from './families.ts';
+import { effectiveCompaction, effectiveProviderOptions, providerRuleUnmet } from './providers.ts';
 import type { CallContext, CallHost, CallResult, Executor } from './executor.ts';
 import { Semaphore } from './limits.ts';
 import { IdSource } from './ids.ts';
@@ -124,12 +126,15 @@ export type EngineOptions = {
    */
   readonly runner: ModelRunner | RunnerSource;
   /**
-   * Gives the model account a new actor of an agent of `provider` is to have: the one asked
-   * for, once it is found to be of that provider, or the provider's default (see
-   * `Accounts.choose`). It throws, with why, when there is none to give, and the actor is not
-   * made. Without it, an actor has the account asked for, or none, and nothing is checked.
+   * Resolves the model accounts a new actor on `provider` is to have: checks every account in
+   * `given`, and ensures `provider` has one (given, or its default — see `Accounts.resolve`).
+   * Throws, with why, when any is invalid or missing, and the actor is not made. Without it,
+   * an actor keeps whatever `given` had and nothing is checked.
    */
-  readonly accountOf?: (provider: string, wanted?: AccountId) => Promise<AccountId>;
+  readonly accountsOf?: (
+    provider: ProviderId,
+    given?: { readonly [provider: string]: AccountId },
+  ) => Promise<{ [provider: string]: AccountId }>;
   readonly executor: Executor;
   /**
    * The providers an agent may name. Those there are, without it. An agent of a provider that
@@ -283,7 +288,7 @@ export class Engine {
   readonly #executor: Executor;
   readonly #clock: Clock;
   readonly #ids: IdSource;
-  readonly #accountOf: EngineOptions['accountOf'];
+  readonly #accountsOf: EngineOptions['accountsOf'];
   readonly #timer: Timer;
   readonly #host: Host;
   /** The images and files of conversations, whose bytes are kept apart. */
@@ -315,8 +320,8 @@ export class Engine {
   readonly #deployments = new Map<DeploymentId, Promise<Deployment>>();
   /** The deployments whose code the executor has been given. */
   readonly #loaded = new Map<DeploymentId, Promise<void>>();
-  /** What names the instructions and tools of a definition, worked out once for each. */
-  readonly #fingerprints = new WeakMap<AgentDefinition, string>();
+  /** What names the instructions and tools of a definition, worked out once for each provider. */
+  readonly #fingerprints = new WeakMap<AgentDefinition, Map<string, string>>();
   /** The deploys of each agent's name go one after another. */
   readonly #deploying = new Map<string, Promise<unknown>>();
   #closing = false;
@@ -325,7 +330,7 @@ export class Engine {
     this.#store = options.store;
     this.#executor = options.executor;
     this.#clock = options.clock ?? Date.now;
-    this.#accountOf = options.accountOf;
+    this.#accountsOf = options.accountsOf;
     this.#ids = new IdSource(options.entropy ?? (() => crypto.getRandomValues(new Uint8Array(10))));
     this.#timer = options.timer ?? wait;
     this.blobs = new Blobs({
@@ -458,13 +463,19 @@ export class Engine {
           new AbortController().signal,
         ),
       envOf: (actor) => this.#envOf(actor),
-      create: async ({ account, ...given }) =>
-        (
+      create: async ({ modelId, ...given }) => {
+        const resolvedModel =
+          modelId ??
+          (this.#providers.has(given.provider)
+            ? this.#providers.get(given.provider).defaultModel
+            : '');
+        return (
           await this.createActor({
             ...given,
-            ...(account === undefined ? {} : { account: await this.#accountNamed(account) }),
+            modelId: resolvedModel,
           })
-        ).actor,
+        ).actor;
+      },
       post: (to, mail) => this.#post(to, mail),
     });
     // What the engine itself offers a model that answers at once: its subagents.
@@ -496,6 +507,11 @@ export class Engine {
       const stopped = await this.abort(child.actor.id, 'parent');
       return { text: `stopped ${name}: ${whatStopped(stopped)}` };
     });
+    // Cross-provider answer reader: reads each message with the provider that wrote it.
+    const readMessage = (message: AssistantMessage) =>
+      this.#providers.has(message.provider)
+        ? this.#providers.get(message.provider).read(message)
+        : { text: '', reasoning: [], toolCalls: [] };
     this.#host = {
       store: options.store,
       tasks: this.tasks,
@@ -523,22 +539,21 @@ export class Engine {
       ownTools: (actor, definition) => ownTools.filter((one) => one.available(actor, definition)),
       stopping: (actor) => this.#stopping.has(actor),
       compaction: (actor, definition) => {
-        const provider = this.#providers.has(definition.provider)
-          ? this.#providers.get(definition.provider)
+        const provider = this.#providers.has(actor.provider)
+          ? this.#providers.get(actor.provider)
           : undefined;
         const model = provider?.models.find((info) => info.id === actor.modelId);
         // A size from which every token costs more, where the model's calls are paid by the token.
         const dearerAbove =
           provider?.plan === true ? undefined : model?.pricing?.tiers?.[0]?.aboveInputTokens;
         return {
-          ...compactionNumbers(definition.compactionSettings?.[actor.modelId], {
+          ...compactionNumbers(effectiveCompaction(definition, actor.provider, actor.modelId), {
             ...(model?.contextWindow === undefined ? {} : { contextWindow: model.contextWindow }),
             ...(dearerAbove === undefined ? {} : { dearerAbove }),
           }),
           compacts: provider?.compacts,
           reader: {
-            read: (message) =>
-              provider === undefined ? { text: '', toolCalls: [] } : provider.read(message),
+            read: readMessage,
             compacted: (message) => provider?.compacted?.(message),
           },
         };
@@ -569,26 +584,58 @@ export class Engine {
                 : { cwd: machine.cwd, os: facts?.os ?? null, arch: facts?.arch ?? null },
             ...(family === undefined ? {} : { family }),
             ...(actor.parent === null ? {} : { spawned: true }),
-            ...(takesImages(definition.provider, actor.modelId)
-              ? { images: { side: IMAGE_SIDE[definition.provider] ?? null } }
+            ...(takesImages(actor.provider, actor.modelId)
+              ? { images: { side: IMAGE_SIDE[actor.provider] ?? null } }
               : {}),
           },
           // Its own, made by its agent's code, or its agent's, the same for every actor.
           made ?? definition.instructions,
         );
       },
-      fingerprint: (definition, own, instructions) =>
-        this.#fingerprint(definition, own, instructions),
-      bindsReasoning: (actor, definition) =>
-        this.#providers.has(definition.provider) &&
-        bindsReasoning(this.#providers.get(definition.provider), actor.modelId),
-      withoutReasoning: (definition, message) =>
-        this.#providers.has(definition.provider)
-          ? this.#providers.get(definition.provider).withoutReasoning(message)
+      fingerprint: (actor, definition, own, instructions) =>
+        this.#fingerprint(actor.provider, definition, own, instructions),
+      providerRuleUnmet: (actor, definition, version) =>
+        providerRuleUnmet(definition, actor.provider, this.#providers, version),
+      resolveAccounts: (actor, changes) => this.#resolveAccounts(actor, changes),
+      clearSession: async (actor, previousProvider) => {
+        if (this.#providers.has(previousProvider)) {
+          this.#providers.get(previousProvider).dropSession?.(actor);
+        }
+        await this.#store.clearSessionLog(actor);
+      },
+      capabilities: (actor) => {
+        const provider = this.#providers.has(actor.provider)
+          ? this.#providers.get(actor.provider)
+          : undefined;
+        const model = provider?.models.find((info) => info.id === actor.modelId);
+        return {
+          files: provider?.capabilities?.files ?? true,
+          fileIds: provider?.capabilities?.fileIds ?? true,
+          // Unknown models default to accepting images so custom models aren't unnecessarily stripped.
+          images: model?.input === undefined ? true : model.input.includes('image'),
+        };
+      },
+      projection: {
+        read: readMessage,
+        encode: (providerId, view, model) =>
+          this.#providers.has(providerId)
+            ? this.#providers.get(providerId).encode?.(view, model)
+            : undefined,
+        withoutReasoning: (providerId, message) =>
+          this.#providers.has(providerId)
+            ? this.#providers.get(providerId).withoutReasoning(message)
+            : message,
+      },
+      bindsReasoning: (actor) =>
+        this.#providers.has(actor.provider) &&
+        bindsReasoning(this.#providers.get(actor.provider), actor.modelId),
+      withoutReasoning: (actor, message) =>
+        this.#providers.has(actor.provider)
+          ? this.#providers.get(actor.provider).withoutReasoning(message)
           : message,
-      reasoningChange: (definition, model, reasoning) =>
-        this.#providers.has(definition.provider)
-          ? this.#providers.get(definition.provider).reasoningChange?.(model, reasoning)
+      reasoningChange: (actor, model, reasoning) =>
+        this.#providers.has(actor.provider)
+          ? this.#providers.get(actor.provider).reasoningChange?.(model, reasoning)
           : undefined,
       closing: () => this.#closing,
       report,
@@ -698,21 +745,6 @@ export class Engine {
       return refuse(unsupported ? new UnsupportedProtocol(message) : new InvalidAgent(message));
     }
 
-    if (!this.#providers.has(definition.provider)) {
-      const has = this.#providers.list().map((provider) => provider.id);
-      return refuse(
-        new UnsupportedFeature(
-          `The agent is of the provider ${definition.provider}, which this engine has not: it has ${has.join(', ')}`,
-        ),
-      );
-    }
-    if (existing !== undefined && existing.provider !== definition.provider) {
-      return refuse(
-        new InvalidAgent(
-          `The agent ${existing.name} is of the provider ${existing.provider}, and this code is of ${definition.provider}: an agent's provider does not change`,
-        ),
-      );
-    }
     const lacking = (definition.features ?? []).filter(
       (feature) => !this.#features.includes(feature),
     );
@@ -723,13 +755,13 @@ export class Engine {
         ),
       );
     }
+    // Check provider-specific options for every declared provider this engine has.
+    // A declared provider this engine lacks is refused when an actor is created on it.
     try {
-      // What the agent asks of its provider is kept as the provider read it.
-      const options = this.#providers
-        .get(definition.provider)
-        .parseOptions(definition.providerOptions);
-      const { providerOptions: _asked, ...rest } = definition;
-      definition = Object.keys(options).length > 0 ? { ...rest, providerOptions: options } : rest;
+      for (const provider of definition.providers) {
+        if (!this.#providers.has(provider)) continue;
+        this.#providers.get(provider).parseOptions(effectiveProviderOptions(definition, provider));
+      }
     } catch (error) {
       return refuse(new InvalidAgent(error instanceof Error ? error.message : String(error)));
     }
@@ -749,7 +781,6 @@ export class Engine {
     const agent: Agent = {
       id: agentId,
       name: given.agent,
-      provider: definition.provider,
       activeDeployment: activate || existing === undefined ? ref : existing.activeDeployment,
       latestDeployment: ref,
       createdAt: existing?.createdAt ?? now,
@@ -879,11 +910,16 @@ export class Engine {
   async createActor(given: {
     readonly agent: AgentId;
     readonly version?: number;
-    /** The model account it is given. Without it, its provider's default (see `accountOf`). */
-    readonly account?: AccountId;
-    /** Without it, the default model of the agent's provider. */
-    readonly modelId?: string;
-    readonly reasoning?: Reasoning;
+    /** The model provider the actor runs on: must be one its agent declares. */
+    readonly provider: ProviderId;
+    /** The model the actor runs on. */
+    readonly modelId: string;
+    readonly reasoning: Reasoning;
+    /**
+     * Model accounts for this actor and its subagents, by provider ID. Any provider left out
+     * uses that provider's default account (see `accountsOf`).
+     */
+    readonly accounts?: { readonly [provider: string]: AccountId };
     readonly configuration?: Json;
     readonly name?: Name;
     readonly externalId?: ExternalId;
@@ -910,6 +946,12 @@ export class Engine {
       deployment = { id: found.id, version: found.version };
     }
     const definition = await this.#definition(deployment.id);
+    const providerUnmet = providerRuleUnmet(definition, given.provider, this.#providers);
+    if (providerUnmet !== undefined) {
+      throw providerUnmet.kind === 'unsupported'
+        ? new UnsupportedFeature(providerUnmet.reason)
+        : new InvalidProvider(providerUnmet.reason);
+    }
     const unmet = machineRuleUnmet(definition, given.machine !== undefined);
     if (unmet !== undefined) throw new InvalidMachine(unmet);
     if (given.machine !== undefined) {
@@ -917,7 +959,10 @@ export class Engine {
       const refused = await this.machines?.refuses(given.machine.id, agent.id);
       if (refused !== undefined) throw new InvalidMachine(refused);
     }
-    const account = await this.#accountFor(agent, given.account, given.parent?.id);
+    const accounts =
+      this.#accountsOf === undefined
+        ? { ...given.accounts }
+        : await this.#accountsOf(given.provider, given.accounts);
     const now = this.#clock();
     const env = given.machine?.env ?? {};
     const actor: Actor = {
@@ -928,13 +973,10 @@ export class Engine {
       deployment,
       pinned: given.version !== undefined,
       behind: null,
-      account,
-      modelId:
-        given.modelId ??
-        (this.#providers.has(definition.provider)
-          ? this.#providers.get(definition.provider).defaultModel
-          : ''),
-      reasoning: given.reasoning ?? 'medium',
+      provider: given.provider,
+      accounts,
+      modelId: given.modelId,
+      reasoning: given.reasoning,
       configuration: null,
       machine:
         given.machine === undefined
@@ -947,11 +989,6 @@ export class Engine {
       createdAt: now,
       archivedAt: null,
     };
-    if (actor.modelId === '') {
-      throw new UnsupportedFeature(
-        `The agent is of the provider ${definition.provider}, which this engine has not`,
-      );
-    }
 
     const configurationGiven = given.configuration ?? null;
     let configuration: Json | null = null;
@@ -1019,6 +1056,48 @@ export class Engine {
     await this.#store.setActorEnv(id, names, this.#sealEnv(id, env));
     // The driver may have been given up meanwhile: the one there is now reads what was stored.
     return (await this.#driver(id)).envNamed(names);
+  }
+
+  /**
+   * Changes the actor's model accounts map (merged by provider ID). A value of `null` resets the
+   * actor's own provider to that provider's default account, or removes the override for any
+   * other provider. Allowed at any time for a non-archived actor, in a turn or between them.
+   */
+  async setAccounts(
+    id: ActorId,
+    changes: { readonly [provider: string]: AccountId | null },
+  ): Promise<Actor> {
+    if (this.#closing) throw new Unavailable();
+    const driver = await this.#driver(id);
+    const { actor } = driver.record;
+    if (actor.status === 'archived') throw new ActorArchived(id);
+    const { accounts, activeChanged, bumpReasoning } = await this.#resolveAccounts(actor, changes);
+    await this.#store.setActorAccounts(id, accounts, bumpReasoning);
+    return (await this.#driver(id)).accountsSet(accounts, bumpReasoning, activeChanged);
+  }
+
+  /** Merges `changes` into `actor.accounts`, validates every account, and fills default for `actor.provider`. */
+  async #resolveAccounts(
+    actor: Actor,
+    changes: { readonly [provider: string]: AccountId | null },
+  ): Promise<{
+    readonly accounts: { [provider: string]: AccountId };
+    readonly activeChanged: boolean;
+    readonly bumpReasoning: boolean;
+  }> {
+    const merged: { [provider: string]: AccountId } = { ...actor.accounts };
+    for (const [provider, value] of Object.entries(changes)) {
+      if (value === null) delete merged[provider];
+      else merged[provider] = value;
+    }
+    const accounts =
+      this.#accountsOf === undefined ? merged : await this.#accountsOf(actor.provider, merged);
+    const activeChanged = accounts[actor.provider] !== actor.accounts[actor.provider];
+    const bumpReasoning =
+      activeChanged &&
+      this.#providers.has(actor.provider) &&
+      bindsReasoning(this.#providers.get(actor.provider), actor.modelId);
+    return { accounts, activeChanged, bumpReasoning };
   }
 
   /** What an actor's variables are sealed as: they open as no other actor's. */
@@ -1472,36 +1551,6 @@ export class Engine {
     return this.#agents.get(id);
   }
 
-  /**
-   * The model account a new actor of `agent` is given: the one asked for, or, for a subagent of
-   * an actor whose agent is of the same provider, that actor's, or else the provider's default.
-   */
-  async #accountFor(
-    agent: Agent,
-    wanted: AccountId | undefined,
-    parent: ActorId | undefined,
-  ): Promise<AccountId | null> {
-    let asked = wanted;
-    if (asked === undefined && parent !== undefined) {
-      const spawner = (await this.#store.loadActor(parent))?.actor;
-      const of = spawner === undefined ? undefined : await this.#agent(spawner.agent);
-      if (spawner?.account != null && of?.provider === agent.provider) asked = spawner.account;
-    }
-    if (this.#accountOf === undefined) return asked ?? null;
-    return this.#accountOf(agent.provider, asked);
-  }
-
-  /**
-   * The account an agent's code named, by its name or its ID. An ID is checked as any asked
-   * for is, when the actor is created; a name that is no account's is refused here.
-   */
-  async #accountNamed(named: string): Promise<AccountId> {
-    if (isId('account', named)) return named;
-    const found = (await this.#store.listAccounts()).find(({ account }) => account.name === named);
-    if (found === undefined) throw new AccountNotFound(named);
-    return found.account.id;
-  }
-
   #deployment(id: DeploymentId): Promise<Deployment> {
     let deployment = this.#deployments.get(id);
     if (deployment === undefined) {
@@ -1727,15 +1776,16 @@ export class Engine {
   }
 
   /**
-   * What names the instructions and tools the model is sent for a definition: the same for
-   * the same ones, and another when anything of them differs.
+   * What names the instructions and tools the model is sent for a definition and provider: the
+   * same for the same ones, and another when anything of them differs.
    */
   #fingerprint(
+    provider: ProviderId,
     definition: AgentDefinition,
     own: readonly EngineTool[],
     instructions: string,
   ): string {
-    const base = this.#fingerprintOf(definition);
+    const base = this.#fingerprintOf(provider, definition);
     // With the engine's own tools the actor is offered, and what the harness tells it before
     // its agent's instructions: a model is sent those too.
     return createHash('sha256')
@@ -1750,8 +1800,13 @@ export class Engine {
       .slice(0, 32);
   }
 
-  #fingerprintOf(definition: AgentDefinition): string {
-    let fingerprint = this.#fingerprints.get(definition);
+  #fingerprintOf(provider: ProviderId, definition: AgentDefinition): string {
+    let byProvider = this.#fingerprints.get(definition);
+    if (byProvider === undefined) {
+      byProvider = new Map();
+      this.#fingerprints.set(definition, byProvider);
+    }
+    let fingerprint = byProvider.get(provider);
     if (fingerprint === undefined) {
       const tools = offeredTools(definition).map(({ name, description, parameters }) => [
         name,
@@ -1761,10 +1816,10 @@ export class Engine {
       const sent = JSON.stringify([
         definition.instructions,
         tools,
-        definition.providerOptions ?? null,
+        effectiveProviderOptions(definition, provider) ?? null,
       ]);
       fingerprint = createHash('sha256').update(sent).digest('hex').slice(0, 32);
-      this.#fingerprints.set(definition, fingerprint);
+      byProvider.set(provider, fingerprint);
     }
     return fingerprint;
   }

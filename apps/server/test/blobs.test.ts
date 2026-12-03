@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { says } from '@acentric/ai/testing';
 import type { ActorId, ContentPart } from '@acentric/protocol';
 
-import { ADMIN, api, refusal } from './api.ts';
+import { ADMIN, FAKE_ACTOR, api, refusal } from './api.ts';
 import type { Api } from './api.ts';
 
 const media = (fill: number, mediaType: string, type: 'image' | 'file' = 'image') => {
@@ -30,7 +30,10 @@ const page = media(3, 'text/html', 'file');
 /** An actor of a new agent. */
 async function actorOf({ admin, deploy }: Api, name = 'orders') {
   const { agent } = await deploy(name, name === 'orders' ? 'orders@1' : 'billing@1');
-  const { actor } = await admin.call('actors.create', { params: { agent: agent.id }, body: {} });
+  const { actor } = await admin.call('actors.create', {
+    params: { agent: agent.id },
+    body: { ...FAKE_ACTOR },
+  });
   return actor;
 }
 

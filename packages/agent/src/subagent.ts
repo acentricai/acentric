@@ -4,17 +4,17 @@
 //
 // What an actor of it is created with is this agent's to say, in `params`: `schema` is what
 // the model fills in when it spawns one, and `create` turns that, and what is known of the
-// actor that spawns, into the new actor's machine, model account, model, reasoning and
+// actor that spawns, into the new actor's machine, provider, model, reasoning and
 // configuration.
 
 import type { ActorMachine } from './actor.ts';
 import type { Context, Machine } from './context.ts';
-import type { Reasoning } from './models.ts';
+import type { Provider, Reasoning } from './models.ts';
 import type { OutputOf, ToolSchema } from './schema.ts';
 
 /**
- * What a spawned actor is created with. Only the subagent's ID is known here, so its model
- * and its configuration are not typed by it: they are checked when the actor is created.
+ * What a spawned actor is created with. Only the subagent's ID is known here, so its provider,
+ * model and configuration are not typed by it: they are checked when the actor is created.
  */
 export type Spawned = {
   /**
@@ -23,14 +23,13 @@ export type Spawned = {
    */
   readonly machine?: ActorMachine | null;
   /**
-   * The model account its calls are made with, by its name or its ID: one of the subagent's
-   * provider's. Left out, the account of the actor that spawns it, when the two agents are of
-   * one provider, or else the provider's default.
+   * The model provider it runs on: one of the subagent's declared providers. Left out, the
+   * subagent's first declared provider.
    */
-  readonly account?: string;
-  /** Left out, the subagent's own default model. */
+  readonly provider?: Provider;
+  /** Left out, the provider's own default model. */
   readonly modelId?: string;
-  /** Left out, the default. */
+  /** Left out, the default (`medium`). */
   readonly reasoning?: Reasoning;
   /** Left out, none: the subagent's own schema fills in what it defaults. */
   readonly configuration?: unknown;

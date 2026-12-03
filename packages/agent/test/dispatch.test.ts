@@ -25,6 +25,7 @@ const context: BundleContext = {
   actorName: null,
   externalId: 'telegram:4411',
   configuration: { region: 'eu', unit: 'hours' },
+  provider: 'anthropic',
   modelId: 'claude-opus-5-5',
   reasoning: 'medium',
   machine: null,
@@ -41,7 +42,7 @@ const Configuration = z.object({
 
 const seen: Context<z.infer<typeof Configuration>>[] = [];
 const support = new Agent({
-  provider: 'anthropic',
+  providers: ['anthropic'],
   instructions: 'You answer questions about orders.',
   configuration: Configuration,
   tools: [
@@ -104,7 +105,7 @@ describe('what a bundle says it is', () => {
   it('is everything of its definition that is data', () => {
     const definition = entry.describe();
     expect(definition).toMatchObject({
-      provider: 'anthropic',
+      providers: ['anthropic'],
       instructions: 'You answer questions about orders.',
       providerOptions: { webSearch: { allowedDomains: ['example.com'] } },
       secrets: ['ORDERS_API_KEY'],
@@ -137,9 +138,9 @@ describe('what a bundle says it is', () => {
   });
 
   it('is little for the smallest agent', () => {
-    const smallest = new Agent({ provider: 'openai', instructions: 'You review changes.' });
+    const smallest = new Agent({ providers: ['openai'], instructions: 'You review changes.' });
     expect(entryOf(smallest).describe()).toEqual({
-      provider: 'openai',
+      providers: ['openai'],
       instructions: 'You review changes.',
       configuration: null,
       tools: [],
@@ -147,9 +148,54 @@ describe('what a bundle says it is', () => {
     });
   });
 
+  it('describes multiple providers and per-provider overrides', () => {
+    const multi = new Agent({
+      providers: {
+        anthropic: {
+          webSearch: { allowedDomains: ['docs.example.com'] },
+          compactionSettings: { 'claude-opus-5-5': { threshold: 200_000 } },
+        },
+        claude: {
+          webSearch: true,
+          compactionSettings: { 'claude-opus-5-5': { threshold: 150_000 } },
+        },
+        fireworks: {
+          webSearch: false,
+        },
+        openai: {},
+      },
+      instructions: 'You work across providers.',
+      webSearch: true,
+    });
+    const definition = entryOf(multi).describe();
+    expect(definition).toEqual({
+      providers: ['anthropic', 'claude', 'fireworks', 'openai'],
+      instructions: 'You work across providers.',
+      configuration: null,
+      tools: [],
+      inputs: [],
+      providerOptions: { webSearch: true },
+      providerConfigs: {
+        anthropic: {
+          options: { webSearch: { allowedDomains: ['docs.example.com'] } },
+          compactionSettings: { 'claude-opus-5-5': { threshold: 200_000 } },
+        },
+        claude: {
+          options: { webSearch: true },
+          compactionSettings: { 'claude-opus-5-5': { threshold: 150_000 } },
+        },
+        fireworks: {
+          options: { webSearch: false },
+        },
+      },
+      features: ['compaction-settings'],
+    });
+    expect(agentDefinitionSchema.parse(definition)).toEqual(definition);
+  });
+
   it('names what it uses that an engine may not have', () => {
     const uses = new Agent({
-      provider: 'anthropic',
+      providers: ['anthropic'],
       machine: true,
       instructions: '',
       tools: [
@@ -192,7 +238,7 @@ describe('what a bundle says it is', () => {
       '~standard': { version: 1, vendor: 'mine', validate: (value) => ({ value }) },
     };
     const withTools = (...tools: unknown[]) =>
-      new Agent({ provider: 'openai', instructions: '', tools: tools as never });
+      new Agent({ providers: ['openai'], instructions: '', tools: tools as never });
     const one = (more: object) => ({
       name: 'a_tool',
       description: 'Does it.',
@@ -210,15 +256,28 @@ describe('what a bundle says it is', () => {
       [withTools(one({ parameters: noJsonSchema })), /cannot give its JSON Schema/],
       [withTools(one({ parameters: z.string() })), /are an object/],
       [withTools(one({ retrySafe: 'yes' })), /retrySafe of the tool a_tool is true or false/],
-      [new Agent({ provider: '', instructions: '' }), /has no provider/],
-      [new Agent({ provider: 'openai', instructions: 5 as never }), /instructions are not text/],
+      [new Agent({ providers: [] as never, instructions: '' }), /has no providers/],
       [
-        new Agent({ provider: 'openai', instructions: '', secrets: ['two words'] }),
+        new Agent({ providers: [''] as never, instructions: '' }),
+        /providers\[0\] is a provider ID/,
+      ],
+      [
+        new Agent({ providers: ['openai', 'openai'], instructions: '' }),
+        /The provider openai is listed twice/,
+      ],
+      [new Agent({ providers: {} as never, instructions: '' }), /has no providers/],
+      [
+        new Agent({ providers: { openai: { extra: 1 } } as never, instructions: '' }),
+        /providers\.openai has extra/,
+      ],
+      [new Agent({ providers: ['openai'], instructions: 5 as never }), /instructions are not text/],
+      [
+        new Agent({ providers: ['openai'], instructions: '', secrets: ['two words'] }),
         /A secret is named/,
       ],
       [
         new Agent({
-          provider: 'openai',
+          providers: ['openai'],
           instructions: '',
           inputs: { 'two words': { schema: z.string(), handler: (text: string) => text } },
         }),
@@ -246,7 +305,7 @@ describe('a call of a tool', () => {
   it('runs a tool of the model’s scripts as it runs any other, and says in what the agent is that it is one', async () => {
     const scripted = entryOf(
       new Agent({
-        provider: 'openai',
+        providers: ['openai'],
         instructions: '',
         tools: [
           {
@@ -297,6 +356,7 @@ describe('a call of a tool', () => {
       actorName: null,
       externalId: 'telegram:4411',
       configuration: { region: 'eu', unit: 'hours' },
+      provider: 'anthropic',
       modelId: 'claude-opus-5-5',
       reasoning: 'medium',
       machine: null,
@@ -415,7 +475,7 @@ describe('checking a configuration', () => {
   });
 
   it('takes none for an agent that has none', async () => {
-    const smallest = entryOf(new Agent({ provider: 'openai', instructions: '' }));
+    const smallest = entryOf(new Agent({ providers: ['openai'], instructions: '' }));
     expect(await smallest.call('configuration.validate', null, context, host())).toEqual({
       ok: true,
       value: null,
@@ -432,7 +492,7 @@ describe('checking a configuration', () => {
   it('is not mistaken for a refusal when it has a field called issues', async () => {
     const tracker = entryOf(
       new Agent({
-        provider: 'openai',
+        providers: ['openai'],
         instructions: '',
         configuration: z.object({ issues: z.array(z.string()) }),
       }),
@@ -483,7 +543,7 @@ describe("the machine an agent's code is given", () => {
   const got: unknown[] = [];
   const keeper = entryOf(
     new Agent({
-      provider: 'anthropic',
+      providers: ['anthropic'],
       instructions: 'You keep files.',
       machine: true,
       tools: [
@@ -673,7 +733,7 @@ describe("the machine an agent's code is given", () => {
   it('is null for an actor that has none, and for an engine that says nothing of one', async () => {
     const plain = entryOf(
       new Agent({
-        provider: 'openai',
+        providers: ['openai'],
         instructions: '',
         tools: [
           {
@@ -703,7 +763,7 @@ describe("an agent's schedule handler", () => {
   const got: unknown[] = [];
   const timed = entryOf(
     new Agent({
-      provider: 'anthropic',
+      providers: ['anthropic'],
       instructions: 'You keep time.',
       configuration: Configuration,
       schedule: {
@@ -737,7 +797,7 @@ describe("an agent's schedule handler", () => {
       kind: 'error',
       error: { name: 'Error', message: 'it returned what is not text' },
     });
-    const none = entryOf(new Agent({ provider: 'openai', instructions: '' }));
+    const none = entryOf(new Agent({ providers: ['openai'], instructions: '' }));
     expect(await none.call('schedule.handler', fired, context, host())).toMatchObject({
       ok: false,
       error: { message: 'The agent has no schedule handler' },
@@ -747,7 +807,7 @@ describe("an agent's schedule handler", () => {
   it('is what an agent with a schedule has: one with none is not an agent', () => {
     expect(() =>
       entryOf(
-        new Agent({ provider: 'openai', instructions: '', schedule: {} as never }),
+        new Agent({ providers: ['openai'], instructions: '', schedule: {} as never }),
       ).describe(),
     ).toThrow("The agent's schedule has no handler");
     expect(timed.describe().features).toEqual(['schedule']);
@@ -758,7 +818,7 @@ describe("an agent's instructions made for each actor", () => {
   const given: unknown[] = [];
   const made = entryOf(
     new Agent({
-      provider: 'anthropic',
+      providers: ['anthropic'],
       configuration: Configuration,
       machine: true,
       instructions: (actor) => {
@@ -797,6 +857,7 @@ describe("an agent's instructions made for each actor", () => {
         actorName: null,
         externalId: 'telegram:4411',
         configuration: { region: 'eu', unit: 'hours' },
+        provider: 'anthropic',
         modelId: 'claude-opus-5-5',
         reasoning: 'medium',
         machine: { id: onMachine.machine?.id, cwd: '~/work' },
@@ -837,17 +898,17 @@ describe("an agent's instructions made for each actor", () => {
 
   it('are text or a function: an agent with anything else is not one', () => {
     expect(() =>
-      entryOf(new Agent({ provider: 'openai', instructions: 5 as never })).describe(),
+      entryOf(new Agent({ providers: ['openai'], instructions: 5 as never })).describe(),
     ).toThrow('The instructions are not text, nor a function that makes them');
   });
 });
 
 describe("an agent's MCP servers", () => {
   const withServers = (mcps: unknown) =>
-    entryOf(new Agent({ provider: 'anthropic', instructions: '', mcps: mcps as never }));
+    entryOf(new Agent({ providers: ['anthropic'], instructions: '', mcps: mcps as never }));
   const served = entryOf(
     new Agent({
-      provider: 'anthropic',
+      providers: ['anthropic'],
       instructions: '',
       configuration: z.object({ region: z.string() }),
       mcps: {
@@ -937,7 +998,7 @@ describe("an agent's compaction numbers", () => {
   const withNumbers = (compactionSettings: unknown) =>
     entryOf(
       new Agent({
-        provider: 'anthropic',
+        providers: ['anthropic'],
         instructions: '',
         compactionSettings: compactionSettings as never,
       }),
@@ -955,7 +1016,7 @@ describe("an agent's compaction numbers", () => {
       'claude-sonnet-5-5': {},
     });
     expect(features).toEqual(['compaction-settings']);
-    const plain = entryOf(new Agent({ provider: 'anthropic', instructions: '' })).describe();
+    const plain = entryOf(new Agent({ providers: ['anthropic'], instructions: '' })).describe();
     expect(plain).not.toHaveProperty('compactionSettings');
     expect(plain.features).toBeUndefined();
   });
@@ -993,7 +1054,7 @@ describe("an agent's compaction numbers", () => {
 describe("an agent's subagents", () => {
   const lead = entryOf(
     new Agent({
-      provider: 'anthropic',
+      providers: ['anthropic'],
       instructions: 'You lead.',
       machine: true,
       subagents: [
@@ -1014,7 +1075,7 @@ describe("an agent's subagents", () => {
           id: 'apart',
           description: 'Works with no machine.',
           params: {
-            create: () => ({ machine: null, account: 'spare', modelId: 'claude-haiku-5-5' }),
+            create: () => ({ machine: null, provider: 'anthropic', modelId: 'claude-haiku-5-5' }),
           },
         },
         {
@@ -1026,7 +1087,7 @@ describe("an agent's subagents", () => {
               if (how === 'field') return { name: 'x' } as never;
               if (how === 'machine') return { machine: { id: 'mch_1', cwd: 'relative' } };
               if (how === 'reasoning') return { reasoning: 'extreme' as never };
-              if (how === 'account') return { account: '' };
+              if (how === 'provider') return { provider: '' };
               if (how === 'nothing') return 5 as never;
               throw new Error('no reviewer on a Sunday');
             },
@@ -1095,7 +1156,7 @@ describe("an agent's subagents", () => {
     });
     expect(await create('apart', {})).toEqual({
       ok: true,
-      value: { machine: null, account: 'spare', modelId: 'claude-haiku-5-5' },
+      value: { machine: null, provider: 'anthropic', modelId: 'claude-haiku-5-5' },
     });
     // One whose agent says nothing of how is created with nothing said.
     expect(await create('helper', {})).toEqual({ ok: true, value: {} });
@@ -1144,7 +1205,7 @@ describe("an agent's subagents", () => {
         'reasoning',
         'create of the subagent wrong: reasoning is one of low, medium, high, xhigh, max',
       ],
-      ['account', 'create of the subagent wrong: account is a name or an ID'],
+      ['provider', 'create of the subagent wrong: provider is a provider ID'],
       ['nothing', 'create of the subagent wrong did not return an object'],
       ['throw', 'no reviewer on a Sunday'],
     ];
@@ -1195,7 +1256,7 @@ describe("an agent's subagents", () => {
     for (const [subagents, message] of refused) {
       expect(() =>
         entryOf(
-          new Agent({ provider: 'openai', instructions: '', subagents: subagents as never }),
+          new Agent({ providers: ['openai'], instructions: '', subagents: subagents as never }),
         ).describe(),
       ).toThrow(message);
     }

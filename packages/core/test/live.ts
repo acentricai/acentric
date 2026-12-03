@@ -28,12 +28,12 @@ const TARGETS = [
 ].filter((target) => process.env[target.env] !== undefined);
 
 const providers = builtInProviders();
-const MANIFEST = { protocol: 1, sdk: '0.15.0' };
+const MANIFEST = { protocol: 2, sdk: '0.15.0' };
 
 /** The agent of a provider, as first deployed and as upgraded: other instructions, another tool. */
 function agentOf(provider: string, upgraded: boolean): InlineAgent {
   const definition: AgentDefinition = {
-    provider,
+    providers: [provider],
     instructions: upgraded
       ? 'You are a careful support agent for a shop. Look an order up before you say anything of it. Be brief and kind.'
       : 'You answer questions about orders. Look an order up before you say anything of it. Be brief.',
@@ -94,6 +94,7 @@ for (const target of TARGETS) {
   });
   const { actor } = await engine.createActor({
     agent: agent.id,
+    provider: target.provider,
     modelId: target.model,
     reasoning: 'high',
   });

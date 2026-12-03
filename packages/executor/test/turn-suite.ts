@@ -46,6 +46,9 @@ export function turnSuite(
       });
       const { actor } = await engine.createActor({
         agent: deployed.agent.id,
+        provider: 'fake',
+        modelId: 'fake-1',
+        reasoning: 'medium',
         configuration: { region: 'eu' },
       });
       return { engine, store, runner, actor, deployed };
@@ -137,7 +140,7 @@ export function turnSuite(
     it('is deployed as an agent, with what its code said, and the secrets it still lacks', async () => {
       const { engine, deployed } = await world([]);
       expect(deployed.created).toBe(true);
-      expect(deployed.agent).toMatchObject({ name: 'support', provider: 'fake' });
+      expect(deployed.agent).toMatchObject({ name: 'support' });
       expect(deployed.deployment).toMatchObject({ version: 1, createdBy: { type: 'system' } });
       expect(deployed.deployment.definition.tools.map((tool) => tool.name)).toContain(
         'lookup_order',
@@ -155,16 +158,20 @@ export function turnSuite(
     it('has an actor’s configuration as the agent’s schema returned it, and refuses one it refuses', async () => {
       const { engine, actor, deployed } = await world([]);
       expect(actor.configuration).toEqual({ region: 'eu' });
+      const base = {
+        agent: deployed.agent.id,
+        provider: 'fake',
+        modelId: 'fake-1',
+        reasoning: 'medium' as const,
+      };
       // What the schema fills in is part of it.
-      const filled = await engine.createActor({ agent: deployed.agent.id, configuration: {} });
+      const filled = await engine.createActor({ ...base, configuration: {} });
       expect(filled.actor.configuration).toEqual({ region: 'eu' });
       // With none given, the schema is asked what it makes of none: this one takes an object.
-      await expect(engine.createActor({ agent: deployed.agent.id })).rejects.toBeInstanceOf(
-        InvalidConfiguration,
-      );
+      await expect(engine.createActor(base)).rejects.toBeInstanceOf(InvalidConfiguration);
 
       const refused = engine.createActor({
-        agent: deployed.agent.id,
+        ...base,
         configuration: { region: 5 },
       });
       await expect(refused).rejects.toBeInstanceOf(InvalidConfiguration);

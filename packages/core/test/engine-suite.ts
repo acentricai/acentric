@@ -258,13 +258,13 @@ export function engineSuite(name: string, open: () => Promise<Store>): void {
         expect(one.steps[1]?.messages).toHaveLength(2);
       });
 
-      it('is that of the actor’s agent, when the engine is given a source of them', async () => {
+      it('is that of the actor’s provider, when the engine is given a source of them', async () => {
         const asked: string[] = [];
         const one = w.engine([], {
           options: {
-            runner: (actor, definition) => ({
+            runner: (actor) => ({
               run: async () => {
-                asked.push(`${definition.provider} for ${actor.id}`);
+                asked.push(`${actor.provider} for ${actor.id}`);
                 return says('Hello.');
               },
             }),
@@ -520,7 +520,12 @@ export function engineSuite(name: string, open: () => Promise<Store>): void {
         await one.say(first.id, 'Look.');
         await one.it.settled(first.id);
         const other = await one.it.deploy({ agent: 'billing', manifest: MANIFEST, code: CODE });
-        const { actor: second } = await one.it.createActor({ agent: other.agent.id });
+        const { actor: second } = await one.it.createActor({
+          agent: other.agent.id,
+          provider: 'fake',
+          modelId: 'fake-1',
+          reasoning: 'medium',
+        });
         await one.say(second.id, 'Look.');
         await one.it.settled(second.id);
 
@@ -703,7 +708,12 @@ export function engineSuite(name: string, open: () => Promise<Store>): void {
           manifest: MANIFEST,
           code: 'plain',
         });
-        const { actor } = await one.it.createActor({ agent: agent.id });
+        const { actor } = await one.it.createActor({
+          agent: agent.id,
+          provider: 'fake',
+          modelId: 'fake-1',
+          reasoning: 'medium',
+        });
         const send = (payload: Json) => one.it.send(actor.id, { type: 'message', payload });
 
         // A message has a `text`, and nothing else. Nothing of the agent's is run for one.

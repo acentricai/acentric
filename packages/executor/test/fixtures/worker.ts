@@ -3,7 +3,7 @@
 import { Agent } from '@acentric/agent';
 
 export default new Agent({
-  provider: 'fake',
+  providers: ['fake'],
   instructions: 'You do work on your machine.',
   machine: true,
 });

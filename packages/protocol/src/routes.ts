@@ -347,7 +347,14 @@ export const routes = defineRoutes({
     response: createActorResponseSchema,
     status: 201,
     existing: 200,
-    errors: ['not_found', 'invalid_configuration', 'conflict', 'name_taken', 'unavailable'],
+    errors: [
+      'not_found',
+      'invalid_configuration',
+      'unsupported_feature',
+      'conflict',
+      'name_taken',
+      'unavailable',
+    ],
   },
   'actors.list': {
     method: 'GET',
@@ -383,7 +390,7 @@ export const routes = defineRoutes({
     method: 'PATCH',
     path: '/v1/actors/{actor}',
     summary:
-      'Changes an actor, between its turns. The variables of its commands alone are changed at any time.',
+      'Changes an actor, between its turns. Its model accounts and the variables of its commands may be changed at any time.',
     auth: onActor('actors:write'),
     params: actorParam,
     body: updateActorRequestSchema,
@@ -394,6 +401,7 @@ export const routes = defineRoutes({
       'actor_busy',
       'actor_archived',
       'invalid_configuration',
+      'unsupported_feature',
       'name_taken',
       'conflict',
       'unavailable',

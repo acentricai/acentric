@@ -117,7 +117,10 @@ function world() {
     return signIns.finish(BY, signIn.id, `http://127.0.0.1:1455/cb?state=${state}&who=${who}`);
   };
   const call = async (account: string) => {
-    const { runner } = await accounts.access({ account } as Actor, 'plan');
+    const { runner } = await accounts.access(
+      { accounts: { plan: account } } as unknown as Actor,
+      'plan',
+    );
     return runner.run(step, new AbortController().signal);
   };
   return {

@@ -17,6 +17,7 @@ import {
 import type { AgentDefinition, DeploymentId, Json } from '@acentric/protocol';
 
 import { BundleError, SandboxLost, UnsupportedProtocol } from './errors.ts';
+import { upgradeDefinitionV1 } from './in-process.ts';
 import type { SecretSource } from './in-process.ts';
 import { createPool } from './isolate/pool.ts';
 import type { Pool, PoolOptions, PoolStats } from './isolate/pool.ts';
@@ -64,7 +65,10 @@ export class IsolateExecutor implements Executor {
     }
     let definition: AgentDefinition;
     try {
-      definition = agentDefinitionSchema.parse(said['definition']);
+      const described = said['definition'];
+      definition = agentDefinitionSchema.parse(
+        protocol === 1 ? upgradeDefinitionV1(described) : described,
+      );
     } catch (error) {
       throw new BundleError(messageOf(error), { cause: error });
     }

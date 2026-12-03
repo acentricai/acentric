@@ -14,7 +14,6 @@ import { z } from 'zod';
 import { principalRefSchema } from '../auth.ts';
 import { agentIdSchema, deploymentIdSchema } from '../ids.ts';
 import { agentDefinitionSchema, bundleManifestSchema, secretNameSchema } from '../manifest.ts';
-import { providerIdSchema } from '../messages.ts';
 import { nameSchema } from '../names.ts';
 import { pageQuerySchema, timestampSchema } from '../primitives.ts';
 
@@ -30,8 +29,6 @@ export const agentSchema = z
   .object({
     id: agentIdSchema,
     name: nameSchema,
-    /** The provider of its model. It is the same for as long as the agent is. */
-    provider: providerIdSchema,
     /** What a new actor is created on, and what an actor that is not pinned moves to. */
     activeDeployment: deploymentRefSchema,
     /** Its newest deployment. It is the active one unless another was made so. */

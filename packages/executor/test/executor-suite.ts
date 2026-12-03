@@ -41,6 +41,7 @@ export function executorSuite(
       actorName: 'eu-desk',
       externalId: 'telegram:4411',
       configuration: { region: 'eu' },
+      provider: 'fake',
       modelId: 'fake-1',
       reasoning: 'medium',
       machine: null,
@@ -70,7 +71,7 @@ export function executorSuite(
       const definition = await executor.load(first, { code, agent });
       expect(agentDefinitionSchema.parse(definition)).toEqual(definition);
       expect(definition).toMatchObject({
-        provider: 'fake',
+        providers: ['fake'],
         instructions: 'You answer questions about orders.',
         secrets: ['ORDERS_API_KEY'],
       });
