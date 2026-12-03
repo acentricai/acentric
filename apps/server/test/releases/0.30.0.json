@@ -1,0 +1,59 @@
+{
+  "version": "0.30.0",
+  "schema": 10,
+  "keys": [
+    {
+      "label": "for CI",
+      "token": "ak_01m8xrda0vfhm9wv5gjceeh0k2_lePrn5SQYnZDLq98n3JFJjTwlCFIXnHd_zWYWgKD0g0"
+    }
+  ],
+  "agents": [
+    {
+      "id": "agt_01m8xrda27f61ah17s2av7cfyk",
+      "name": "orders",
+      "deployments": 1
+    },
+    {
+      "id": "agt_01m8xrda59ff19w84qqpvahcbg",
+      "name": "camera",
+      "deployments": 1
+    }
+  ],
+  "actors": [
+    {
+      "id": "act_01m8xrda66evpr8jew8tygdqj8",
+      "agent": "agt_01m8xrda27f61ah17s2av7cfyk",
+      "messages": 4,
+      "lastText": "The tool said: Order 42 was refunded twice, one second apart. (asked with orders-api-key-sealed-at-the-release)",
+      "archived": false
+    },
+    {
+      "id": "act_01m8xrda8vfpqazpj2nc73d888",
+      "agent": "agt_01m8xrda59ff19w84qqpvahcbg",
+      "messages": 4,
+      "lastText": "The tool said: Taken.",
+      "archived": false
+    },
+    {
+      "id": "act_01m8xrdabkesbrd82t3qksb83p",
+      "agent": "agt_01m8xrda27f61ah17s2av7cfyk",
+      "messages": 4,
+      "lastText": "The tool said: Order 42 was refunded twice, one second apart. (asked with orders-api-key-sealed-at-the-release)",
+      "archived": true
+    }
+  ],
+  "blobs": [
+    {
+      "actor": "act_01m8xrda8vfpqazpj2nc73d888",
+      "sha256": "fb9071f2be08e7233192cae2d5d412d32b428c1b53c0988a06df43997d23d1ac"
+    },
+    {
+      "actor": "act_01m8xrda8vfpqazpj2nc73d888",
+      "sha256": "d28fe05a27ee94493d97354e92bd74f1ce84648ad0bfb8f744b038c40db4f5b6"
+    }
+  ],
+  "accounts": ["main"],
+  "machines": ["build-box"],
+  "invites": 1,
+  "audit": 8
+}
