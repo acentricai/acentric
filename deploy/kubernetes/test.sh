@@ -121,7 +121,9 @@ echo "test is Anthropic's default"
 
 step "An actor, and its events"
 agent=$(get "$url/v1/agents?name=hello" | json '.items[0].id')
-actor=$(get -H 'content-type: application/json' -d '{}' "$url/v1/agents/$agent/actors" | json '.actor.id')
+actor=$(get -H 'content-type: application/json' \
+  -d '{"provider":"anthropic","modelId":"claude-opus-5-5","reasoning":"medium"}' \
+  "$url/v1/agents/$agent/actors" | json '.actor.id')
 echo "agent $agent, actor $actor"
 curl --silent --no-buffer --max-time 5 -H "authorization: Bearer $key" \
   "$url/v1/actors/$actor/events" > "$work/events.txt" || true

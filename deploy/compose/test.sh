@@ -122,7 +122,8 @@ echo "test-$run is Anthropic's default"
 
 step "An actor, and its events as they come through Caddy"
 agent=$(get -H "authorization: Bearer $key" "$url/v1/agents?name=hello" | node -e 'let s="";process.stdin.on("data",(d)=>s+=d).on("end",()=>console.log(JSON.parse(s).items[0].id))')
-actor=$(get -H "authorization: Bearer $key" -H 'content-type: application/json' -d '{}' \
+actor=$(get -H "authorization: Bearer $key" -H 'content-type: application/json' \
+  -d '{"provider":"anthropic","modelId":"claude-opus-5-5","reasoning":"medium"}' \
   "$url/v1/agents/$agent/actors" | node -e 'let s="";process.stdin.on("data",(d)=>s+=d).on("end",()=>console.log(JSON.parse(s).actor.id))')
 echo "actor $actor"
 # The stream is held open: what came in its first seconds is what Caddy let through at once.

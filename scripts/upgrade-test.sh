@@ -92,7 +92,11 @@ for attempt in $(seq 1 10); do
   [ "$attempt" = 10 ] && fail "no model account was added"
   sleep 1
 done
-api -X POST -H 'content-type: application/json' -d '{}' "$url/v1/agents/$agent/actors" > /dev/null
+# From 0.30.0 an actor is created with its provider, model and reasoning; before it, with none.
+api -X POST -H 'content-type: application/json' \
+  -d '{"provider":"anthropic","modelId":"claude-opus-5-5","reasoning":"medium"}' \
+  "$url/v1/agents/$agent/actors" > /dev/null 2>&1 ||
+  api -X POST -H 'content-type: application/json' -d '{}' "$url/v1/agents/$agent/actors" > /dev/null
 api -X PUT -H 'content-type: application/json' -d '{"value":"sealed by the release"}' \
   "$url/v1/agents/$agent/secrets/HELLO_KEY" > /dev/null
 api -X POST -H 'content-type: application/json' \
