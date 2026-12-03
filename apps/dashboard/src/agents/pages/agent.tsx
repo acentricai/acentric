@@ -76,7 +76,7 @@ export function AgentLayout() {
           {detail.data !== undefined && definition !== undefined ? (
             <div className="agent-head__facts">
               <span className="mono">{version(detail.data.latestDeployment.version)}</span>
-              <span className="mono">{definition.provider}</span>
+              <span className="mono">{definition.providers.join(', ')}</span>
               <span className="chips">
                 {inputTypes(definition).map((type) => (
                   <Label key={type}>{type}</Label>
@@ -389,8 +389,9 @@ function NewActor({ agent, onClose }: { agent: string; onClose: () => void }) {
   const motion = useDialogMotion(onClose);
   const formId = useId();
   const [name, setName] = useState('');
+  const [provider, setProvider] = useState('');
   const [modelId, setModelId] = useState('');
-  const [reasoning, setReasoning] = useState('');
+  const [reasoning, setReasoning] = useState<Reasoning>('medium');
   const [machine, setMachine] = useState('');
   const [cwd, setCwd] = useState('');
   const [env, setEnv] = useState('');
@@ -400,6 +401,7 @@ function NewActor({ agent, onClose }: { agent: string; onClose: () => void }) {
     text: string;
   } | null>(null);
   const definition = active.data?.definition;
+  const chosenProvider = provider !== '' ? provider : (definition?.providers[0] ?? '');
   const takesConfiguration = definition !== undefined && definition.configuration !== null;
   // Its agent says whether its actors work on a machine: all of them do, or none.
   const machineRule = definition?.features?.includes('machine') === true;
@@ -463,8 +465,9 @@ function NewActor({ agent, onClose }: { agent: string; onClose: () => void }) {
             setLocalError(null);
             create.mutate({
               ...(name.trim() === '' ? {} : { name: name.trim() }),
-              ...(modelId.trim() === '' ? {} : { modelId: modelId.trim() }),
-              ...(reasoning.trim() === '' ? {} : { reasoning: reasoning.trim() as Reasoning }),
+              provider: chosenProvider,
+              modelId: modelId.trim(),
+              reasoning,
               ...(machine.trim() === ''
                 ? {}
                 : {
@@ -491,28 +494,47 @@ function NewActor({ agent, onClose }: { agent: string; onClose: () => void }) {
               />
             )}
           </Field>
-          <Field label="Model" optional hint="The provider's default when left empty.">
+          <Field label="Provider">
+            {(inputId) => (
+              <select
+                id={inputId}
+                className="ac-input ac-input--md ac-input--mono"
+                value={chosenProvider}
+                required
+                onChange={(event) => setProvider(event.target.value)}
+              >
+                {(definition?.providers ?? []).map((one) => (
+                  <option key={one} value={one}>
+                    {one}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <Field label="Model">
             {(inputId) => (
               <input
                 id={inputId}
                 className="ac-input ac-input--md ac-input--mono"
                 value={modelId}
+                required
                 spellCheck={false}
                 autoComplete="off"
                 onChange={(event) => setModelId(event.target.value)}
               />
             )}
           </Field>
-          <Field label="Reasoning" optional>
+          <Field label="Reasoning">
             {(inputId) => (
               <input
                 id={inputId}
                 className="ac-input ac-input--md ac-input--mono"
                 value={reasoning}
+                required
                 spellCheck={false}
                 autoComplete="off"
                 placeholder="low, medium, high…"
-                onChange={(event) => setReasoning(event.target.value)}
+                onChange={(event) => setReasoning(event.target.value as Reasoning)}
               />
             )}
           </Field>
@@ -729,8 +751,8 @@ function Declares({ agent, deployment }: { agent: string; deployment: string }) 
   return (
     <dl className="facts agent-declares">
       <div>
-        <dt>provider</dt>
-        <dd className="mono">{declares.provider}</dd>
+        <dt>providers</dt>
+        <dd className="mono">{declares.providers.join(', ')}</dd>
       </div>
       <div>
         <dt>tools</dt>

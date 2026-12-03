@@ -341,42 +341,50 @@ export class Accounts {
   }
 
   /**
-   * The account an actor of an agent of `provider` is to be given when it is created: the one
-   * asked for, which must be of that provider, or else the provider's default. Throws, with
-   * what to do about it, when the one asked for is none or another provider's, or the
-   * provider has no account at all.
+   * Resolves the accounts an actor is created with: checks every `[provider, account]` given
+   * in `given`, and ensures `provider` has an account (the one given, or that provider's
+   * default). Throws when any given account does not exist or belongs to another provider, or
+   * when `provider` has no account at all.
    */
-  async choose(provider: string, wanted?: AccountId): Promise<AccountId> {
-    const label = this.#providers.has(provider) ? this.#providers.get(provider).label : provider;
-    if (wanted !== undefined) {
-      const stored = await this.#store.loadAccount(wanted);
-      if (stored === undefined) throw new InvalidAccount(`There is no model account ${wanted}`);
-      if (stored.account.provider !== provider) {
+  async resolve(
+    provider: string,
+    given: { readonly [provider: string]: AccountId } = {},
+  ): Promise<{ [provider: string]: AccountId }> {
+    const resolved: { [provider: string]: AccountId } = {};
+    for (const [forProvider, id] of Object.entries(given)) {
+      const stored = await this.#store.loadAccount(id);
+      if (stored === undefined) throw new InvalidAccount(`There is no model account ${id}`);
+      if (stored.account.provider !== forProvider) {
         throw new InvalidAccount(
-          `The account ${stored.account.name} is of ${stored.account.provider}, and the agent of ${provider}`,
+          `The account ${stored.account.name} is of ${stored.account.provider}, not ${forProvider}`,
         );
       }
-      return stored.account.id;
+      resolved[forProvider] = stored.account.id;
     }
-    const fallback = await this.#defaultOf(provider);
-    if (fallback === undefined) {
-      throw new Conflict(
-        `There is no model account for ${label}: add one before creating an actor`,
-      );
+    if (resolved[provider] === undefined) {
+      const label = this.#providers.has(provider) ? this.#providers.get(provider).label : provider;
+      const fallback = await this.#defaultOf(provider);
+      if (fallback === undefined) {
+        throw new Conflict(
+          `There is no model account for ${label}: add one before creating an actor`,
+        );
+      }
+      resolved[provider] = fallback.account.id;
     }
-    return fallback.account.id;
+    return resolved;
   }
 
   /**
-   * What an actor's model calls are made with: the account it was given, and a runner made with
-   * that account's credential. One that has none, made before actors were given accounts, or
-   * whose account was removed while it was archived, uses its provider's default. Throws, with
-   * what to do about it, when there is no account.
+   * What an actor's model calls are made with: the account it was given for `provider`, and a
+   * runner made with that account's credential. One that has none, or whose account was removed
+   * while it was archived, uses its provider's default. Throws, with what to do about it, when
+   * there is no account.
    */
   async access(actor: Actor, provider: string): Promise<Access> {
     const of = this.#providers.get(provider);
+    const chosen = actor.accounts[provider];
     const stored =
-      (actor.account === null ? undefined : await this.#store.loadAccount(actor.account)) ??
+      (chosen === undefined ? undefined : await this.#store.loadAccount(chosen)) ??
       (await this.#defaultOf(provider));
     if (stored === undefined) {
       throw new Error(

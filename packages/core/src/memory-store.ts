@@ -391,7 +391,7 @@ export class MemoryStore implements Store {
 
   async actorsGiven(account: AccountId): Promise<number> {
     return [...this.#actors.values()].filter(
-      ({ actor }) => actor.account === account && actor.archivedAt === null,
+      ({ actor }) => actor.archivedAt === null && Object.values(actor.accounts).includes(account),
     ).length;
   }
 
@@ -632,6 +632,18 @@ export class MemoryStore implements Store {
     return true;
   }
 
+  async setActorAccounts(
+    actor: ActorId,
+    accounts: { readonly [provider: string]: AccountId },
+    bumpReasoningFrom = false,
+  ): Promise<boolean> {
+    const kept = this.#actors.get(actor);
+    if (kept === undefined) return false;
+    kept.actor = { ...kept.actor, accounts: copy(accounts) };
+    if (bumpReasoningFrom) kept.reasoningFrom = Math.max(kept.reasoningFrom, kept.nextSeq);
+    return true;
+  }
+
   async loadActor(id: ActorId): Promise<ActorRecord | undefined> {
     const kept = this.#actors.get(id);
     return kept === undefined ? undefined : this.#record(kept);
@@ -653,6 +665,7 @@ export class MemoryStore implements Store {
         (actor) =>
           (query.agent === undefined || actor.agent === query.agent) &&
           (query.actor === undefined || actor.id === query.actor) &&
+          (query.provider === undefined || actor.provider === query.provider) &&
           (query.status === undefined || actor.status === query.status) &&
           (query.name === undefined || actor.name === query.name) &&
           (query.externalId === undefined || actor.externalId === query.externalId) &&
@@ -707,7 +720,7 @@ export class MemoryStore implements Store {
     }
     if (change.sent !== null) {
       kept.sent = change.sent.fingerprint;
-      kept.reasoningFrom = change.sent.reasoningFrom;
+      kept.reasoningFrom = Math.max(kept.reasoningFrom, change.sent.reasoningFrom);
     }
     kept.actor = {
       ...patched(kept.actor, copy(change.set)),

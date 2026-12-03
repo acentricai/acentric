@@ -529,6 +529,38 @@ export const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (actor_id, stream, seq)
   ) STRICT;
   `,
+  // 10: a provider and per-provider accounts for each actor, and none fixed on an agent.
+  `
+  -- The model provider an actor runs on, and the model accounts it and its subagents use by provider.
+  ALTER TABLE actors ADD COLUMN provider TEXT;
+  ALTER TABLE actors ADD COLUMN accounts TEXT NOT NULL DEFAULT '{}';
+
+  UPDATE actors SET
+    provider = (SELECT agents.provider FROM agents WHERE agents.id = actors.agent_id),
+    accounts = CASE
+      WHEN account_id IS NOT NULL THEN json_object(
+        (SELECT agents.provider FROM agents WHERE agents.id = actors.agent_id),
+        account_id
+      )
+      ELSE '{}'
+    END;
+
+  DROP INDEX IF EXISTS actors_account;
+  ALTER TABLE actors DROP COLUMN account_id;
+  ALTER TABLE agents DROP COLUMN provider;
+
+  -- Bring existing deployment definitions to the multi-provider shape.
+  UPDATE deployments
+  SET deployment = json_remove(
+    json_set(
+      deployment,
+      '$.definition.providers',
+      json_array(json_extract(deployment, '$.definition.provider'))
+    ),
+    '$.definition.provider'
+  )
+  WHERE json_extract(deployment, '$.definition.provider') IS NOT NULL;
+  `,
 ];
 
 /** The version a database is at when it has had every migration. */

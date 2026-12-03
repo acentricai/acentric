@@ -3,7 +3,7 @@
 import type { ModelCost, ModelInfo } from '../catalog.ts';
 import { httpFailure } from '../anthropic/errors.ts';
 import { outputText, reasoningSummary, toolCalls } from '../anthropic/read.ts';
-import { LABEL, PROVIDER, betasOf, buildBody } from '../anthropic/request.ts';
+import { LABEL, MESSAGES_API, PROVIDER, betasOf, buildBody } from '../anthropic/request.ts';
 import { readAnswer } from '../anthropic/response.ts';
 import { assemble } from '../anthropic/stream.ts';
 import { checkCredential, post } from '../http.ts';
@@ -154,6 +154,28 @@ export function anthropicAt(base: string): Provider {
       reasoning: reasoningSummary(message.content),
       toolCalls: toolCalls(message.content),
     }),
+
+    capabilities: { files: true, fileIds: true },
+
+    encode({ text, toolCalls: calls }, model) {
+      const content = [
+        ...(text === '' ? [] : [{ type: 'text', text }]),
+        ...calls.map((call) => ({
+          type: 'tool_use',
+          id: call.id,
+          name: call.name,
+          input:
+            typeof call.arguments === 'object' &&
+            call.arguments !== null &&
+            !Array.isArray(call.arguments)
+              ? call.arguments
+              : {},
+        })),
+      ];
+      return content.length === 0
+        ? undefined
+        : { role: 'assistant', provider: PROVIDER, api: MESSAGES_API, model, content };
+    },
   };
 }
 

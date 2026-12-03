@@ -6,7 +6,7 @@
 // its agent, which is between turns. So it is to be pure: what it returns is made of the
 // context alone, with no time, no randomness and nothing from outside, and it returns at once.
 
-import type { Reasoning } from './models.ts';
+import type { Provider, Reasoning } from './models.ts';
 
 /** Where an actor works, as its instructions are made with it. */
 export type InstructionsMachine = {
@@ -43,6 +43,7 @@ export type InstructionsContext<TConfig = unknown, M extends boolean = boolean> 
   /** The caller's own ID for the actor. Null for one with none. */
   readonly externalId: string | null;
   readonly configuration: TConfig;
+  readonly provider: Provider;
   readonly modelId: string;
   readonly reasoning: Reasoning;
   /** The machine it works on, and where: not the variables its commands are run with. */

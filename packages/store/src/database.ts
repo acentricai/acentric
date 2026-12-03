@@ -93,7 +93,6 @@ export class Refused extends Error {
 type AgentRow = {
   id: string;
   name: string;
-  provider: string;
   active_id: string;
   active_version: number;
   latest_id: string;
@@ -105,7 +104,6 @@ function agentOf(row: AgentRow): Agent {
   return {
     id: row.id,
     name: row.name,
-    provider: row.provider,
     activeDeployment: { id: row.active_id, version: row.active_version },
     latestDeployment: { id: row.latest_id, version: row.latest_version },
     createdAt: row.created_at,
@@ -334,7 +332,8 @@ type ActorRow = {
   behind: string | null;
   name: string | null;
   external_id: string | null;
-  account_id: string | null;
+  provider: string;
+  accounts: string;
   model: string;
   reasoning: string;
   configuration: string | null;
@@ -683,7 +682,8 @@ function recordOf(row: ActorRow): ActorRecord {
       deployment: { id: row.deployment_id, version: row.deployment_version },
       pinned: row.pinned === 1,
       behind: row.behind === null ? null : JSON.parse(row.behind),
-      account: row.account_id,
+      provider: row.provider,
+      accounts: JSON.parse(row.accounts),
       modelId: row.model,
       reasoning: row.reasoning,
       configuration: row.configuration === null ? null : JSON.parse(row.configuration),
@@ -776,6 +776,7 @@ export const WRITES: ReadonlySet<Operation> = new Set([
   'createActor',
   'setStopping',
   'setActorEnv',
+  'setActorAccounts',
   'commit',
   'recordUsage',
   'addInput',
@@ -971,15 +972,14 @@ export function operations(db: DatabaseSync) {
         code,
       );
       run(
-        `INSERT INTO agents (id, name, provider, active_id, active_version, latest_id,
+        `INSERT INTO agents (id, name, active_id, active_version, latest_id,
            latest_version, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (id) DO UPDATE SET active_id = excluded.active_id,
            active_version = excluded.active_version, latest_id = excluded.latest_id,
            latest_version = excluded.latest_version`,
         agent.id,
         agent.name,
-        agent.provider,
         agent.activeDeployment.id,
         agent.activeDeployment.version,
         agent.latestDeployment.id,
@@ -1220,7 +1220,9 @@ export function operations(db: DatabaseSync) {
     actorsGiven(account: AccountId): number {
       return (
         get<{ n: number }>(
-          'SELECT COUNT(*) AS n FROM actors WHERE account_id = ? AND archived_at IS NULL',
+          `SELECT COUNT(DISTINCT actors.id) AS n
+           FROM actors, json_each(actors.accounts)
+           WHERE actors.archived_at IS NULL AND json_each.value = ?`,
           account,
         )?.n ?? 0
       );
@@ -1589,8 +1591,8 @@ export function operations(db: DatabaseSync) {
         `INSERT INTO actors (id, agent_id, deployment_id, deployment_version, pinned, behind, name, external_id,
            model, reasoning, configuration, configuration_given, sent, reasoning_from, status,
            last_turn, turn, owed, epoch, next_seq, created_at, archived_at, machine, machine_env,
-           parent_id, parent_name, spawned_by, instructions, account_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?, ?, 0, 0, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           parent_id, parent_name, spawned_by, instructions, provider, accounts)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?, ?, 0, 0, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         actor.id,
         actor.agent,
         actor.deployment.id,
@@ -1614,7 +1616,8 @@ export function operations(db: DatabaseSync) {
         actor.parent?.name ?? null,
         spawnedBy,
         instructions,
-        actor.account,
+        actor.provider,
+        JSON.stringify(actor.accounts),
       );
       return {
         record: {
@@ -1652,6 +1655,23 @@ export function operations(db: DatabaseSync) {
       return true;
     },
 
+    setActorAccounts(
+      actor: ActorId,
+      accounts: { readonly [provider: string]: AccountId },
+      bumpReasoningFrom = false,
+    ): boolean {
+      const changed = run(
+        `UPDATE actors
+         SET accounts = ?,
+             reasoning_from = CASE WHEN ? = 1 THEN MAX(reasoning_from, next_seq) ELSE reasoning_from END
+         WHERE id = ?`,
+        JSON.stringify(accounts),
+        bumpReasoningFrom ? 1 : 0,
+        actor,
+      );
+      return changed === 1;
+    },
+
     loadActor(id: ActorId): ActorRecord | undefined {
       const row = get<ActorRow>(`${ACTOR} WHERE id = ?`, id);
       return row === undefined ? undefined : recordOf(row);
@@ -1676,6 +1696,7 @@ export function operations(db: DatabaseSync) {
       };
       only('agent_id', query.agent);
       only('id', query.actor);
+      only('provider', query.provider);
       only('status', query.status);
       only('name', query.name);
       only('external_id', query.externalId);
@@ -1758,8 +1779,10 @@ export function operations(db: DatabaseSync) {
       const more: [string, SQLInputValue][] = [];
       if (set !== null) {
         if (set.name !== undefined) more.push(['name', set.name]);
+        if (set.provider !== undefined) more.push(['provider', set.provider]);
         if (set.modelId !== undefined) more.push(['model', set.modelId]);
         if (set.reasoning !== undefined) more.push(['reasoning', set.reasoning]);
+        if (set.accounts !== undefined) more.push(['accounts', JSON.stringify(set.accounts)]);
         if (set.configuration !== undefined) more.push(['configuration', json(set.configuration)]);
         if (set.configurationGiven !== undefined) {
           more.push(['configuration_given', json(set.configurationGiven)]);
@@ -1773,9 +1796,11 @@ export function operations(db: DatabaseSync) {
         if (set.pinned !== undefined) more.push(['pinned', set.pinned ? 1 : 0]);
         if (set.behind !== undefined) more.push(['behind', json(set.behind)]);
       }
+      const sets = more.map(([column]) => `, ${column} = ?`);
+      const values: SQLInputValue[] = more.map(([, value]) => value);
       if (sent !== null) {
-        more.push(['sent', sent.fingerprint]);
-        more.push(['reasoning_from', sent.reasoningFrom]);
+        sets.push(', sent = ?', ', reasoning_from = MAX(reasoning_from, ?)');
+        values.push(sent.fingerprint, sent.reasoningFrom);
       }
       if (typeof set?.name === 'string') {
         const named = get<{ agent_id: string; epoch: number }>(
@@ -1789,7 +1814,7 @@ export function operations(db: DatabaseSync) {
       }
       const changed = run(
         `UPDATE actors SET status = ?, last_turn = ?, archived_at = ?, turn = ?, owed = ?,
-           epoch = epoch + 1, next_seq = next_seq + ?${more.map(([column]) => `, ${column} = ?`).join('')}
+           epoch = epoch + 1, next_seq = next_seq + ?${sets.join('')}
          WHERE id = ? AND epoch = ?`,
         change.status,
         change.lastTurn === null ? null : JSON.stringify(change.lastTurn),
@@ -1797,7 +1822,7 @@ export function operations(db: DatabaseSync) {
         JSON.stringify(change.turn),
         change.turn.phase === 'idle' ? 0 : 1,
         change.append.length,
-        ...more.map(([, value]) => value),
+        ...values,
         id,
         epoch,
       );

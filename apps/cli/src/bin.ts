@@ -8,7 +8,14 @@ import { parseArgs } from 'node:util';
 import type { ParseArgsOptionsConfig } from 'node:util';
 
 import { addAccount, listAccounts, removeAccount } from './accounts.ts';
-import { actorLogs, createActor, deleteActor, listActors, sendToActor } from './actors.ts';
+import {
+  actorLogs,
+  createActor,
+  deleteActor,
+  listActors,
+  sendToActor,
+  updateActor,
+} from './actors.ts';
 import { add, deploy, init, login, logout, whoami } from './commands.ts';
 import { readCredentials } from './credentials.ts';
 import type { Io } from './engine.ts';
@@ -39,14 +46,19 @@ const USAGE = `acentric: sign in to an engine, start a project of agents, deploy
   acentric secrets remove <agent> <NAME>  remove one
 
   acentric actors [--agent <agent>]       the actors of the engine, or of one agent
-  acentric actors create <agent> [--name <name>] [--external-id <id>] [--model <model>]
-                         [--account <account>] [--reasoning <level>] [--configuration <json>]
+  acentric actors create <agent> --provider <provider> --model <model> --reasoning <level>
+                         [--name <name>] [--external-id <id>] [--account <account>...]
+                         [--configuration <json>]
                          [--machine <machine> [--cwd <dir>] [--env NAME=value]...]
                                           make an actor of an agent, on a machine when its
                                           agent's actors work on one
   acentric actors send <actor> <text> [--follow]
   acentric actors send <actor> --type <type> --payload <json> [--follow]
                                           send an actor a message, or another input
+  acentric actors update <actor> [--account <account>...] [--default-account <provider>...]
+                         [--provider <provider>] [--model <model>] [--reasoning <level>]
+                         [--name <name>]
+                                          change an actor’s accounts (any time) or provider/model/reasoning/name
   acentric actors logs <actor> [--follow] an actor's conversation, and as it grows
   acentric actors delete <actor> --yes    an actor and its subagents, with their conversations:
                                           archived first, and not undone
@@ -278,8 +290,9 @@ async function main(argv: readonly string[], signal: AbortSignal): Promise<void>
           {
             name: { type: 'string' },
             'external-id': { type: 'string' },
+            provider: { type: 'string' },
             model: { type: 'string' },
-            account: { type: 'string' },
+            account: { type: 'string', multiple: true },
             reasoning: { type: 'string' },
             configuration: { type: 'string' },
             machine: { type: 'string' },
@@ -290,17 +303,44 @@ async function main(argv: readonly string[], signal: AbortSignal): Promise<void>
         );
         const [agent] = exactly(positionals, ['an agent'], 'actors create');
         const env = values['env'];
+        const account = values['account'];
         return createActor(io, {
           agent: agent ?? '',
           name: text(values['name']),
           externalId: text(values['external-id']),
+          provider: text(values['provider']),
           model: text(values['model']),
-          account: text(values['account']),
+          accounts: Array.isArray(account) ? account.map(String) : [],
           reasoning: text(values['reasoning']),
           configuration: text(values['configuration']),
           machine: text(values['machine']),
           cwd: text(values['cwd']),
           env: Array.isArray(env) ? env.map(String) : [],
+        });
+      }
+      if (sub === 'update') {
+        const { values, positionals } = args(
+          {
+            name: { type: 'string' },
+            provider: { type: 'string' },
+            model: { type: 'string' },
+            reasoning: { type: 'string' },
+            account: { type: 'string', multiple: true },
+            'default-account': { type: 'string', multiple: true },
+          },
+          more,
+        );
+        const [actor] = exactly(positionals, ['an actor'], 'actors update');
+        const account = values['account'];
+        const defaults = values['default-account'];
+        return updateActor(io, {
+          actor: actor ?? '',
+          name: text(values['name']),
+          provider: text(values['provider']),
+          model: text(values['model']),
+          reasoning: text(values['reasoning']),
+          accounts: Array.isArray(account) ? account.map(String) : [],
+          defaultAccounts: Array.isArray(defaults) ? defaults.map(String) : [],
         });
       }
       if (sub === 'send') {

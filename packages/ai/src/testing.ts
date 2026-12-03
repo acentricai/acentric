@@ -113,8 +113,28 @@ export function fakeProvider(
       reasoning: message.content
         .filter((item) => item['type'] === 'reasoning')
         .map((item) => String(item['text'])),
-      toolCalls: [],
+      toolCalls: message.content.flatMap((item) =>
+        item['type'] === 'tool_call' &&
+        typeof item['id'] === 'string' &&
+        typeof item['name'] === 'string'
+          ? [{ id: item['id'], name: item['name'], arguments: item['arguments'] ?? {} }]
+          : [],
+      ),
     }),
+    encode({ text, toolCalls }, model) {
+      const content = [
+        ...(text === '' ? [] : [{ type: 'text', text }]),
+        ...toolCalls.map((call) => ({
+          type: 'tool_call',
+          id: call.id,
+          name: call.name,
+          arguments: call.arguments,
+        })),
+      ];
+      return content.length === 0
+        ? undefined
+        : { role: 'assistant', provider: 'fake', api: 'fake', model, content };
+    },
     withoutReasoning: (message) => withoutTypes(message, ['reasoning']),
   };
 }

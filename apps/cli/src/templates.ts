@@ -7,7 +7,7 @@ export function agentFile(name: string): string {
   return `import { Agent } from '@acentric/agent';
 
 export default new Agent({
-  provider: 'anthropic',
+  providers: ['anthropic'],
   instructions: 'You are ${name}.',
 });
 `;

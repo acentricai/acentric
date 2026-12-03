@@ -288,36 +288,106 @@ function describeMcps(mcps: unknown): McpDeclaration[] {
   });
 }
 
-/** What the agent asks of its provider that only that provider has. */
-function providerOptionsOf(agent: Dict): JsonObject | undefined {
-  const search = agent['webSearch'];
-  if (search === undefined) return undefined;
-  if (search !== true && !isDict(search)) {
-    throw new InvalidAgent('webSearch is true, or the sites it looks at');
+/** What the agent asks of its providers, as defaults or per-provider overrides. */
+function providerOptionsOf(
+  value: unknown,
+  allowFalse: boolean,
+  where = 'webSearch',
+): JsonObject | undefined {
+  if (value === undefined) return undefined;
+  if (value !== true && !(allowFalse && value === false) && !isDict(value)) {
+    throw new InvalidAgent(
+      allowFalse
+        ? `${where} is true, false, or the sites it looks at`
+        : `${where} is true, or the sites it looks at`,
+    );
   }
-  return { webSearch: json(search, 'webSearch') };
+  return { webSearch: json(value, where) };
+}
+
+type DescribedProviders = {
+  readonly providers: string[];
+  readonly providerConfigs: AgentDefinition['providerConfigs'];
+};
+
+/** The agent's declared providers and any per-provider overrides, checked. */
+function describeProviders(given: unknown): DescribedProviders {
+  if (Array.isArray(given)) {
+    if (given.length === 0) throw new InvalidAgent('The agent has no providers');
+    const seen = new Set<string>();
+    const providers: string[] = [];
+    for (const [index, entry] of given.entries()) {
+      if (typeof entry !== 'string' || entry === '') {
+        throw new InvalidAgent(`providers[${String(index)}] is a provider ID`);
+      }
+      if (seen.has(entry)) throw new InvalidAgent(`The provider ${entry} is listed twice`);
+      seen.add(entry);
+      providers.push(entry);
+    }
+    return { providers, providerConfigs: undefined };
+  }
+  if (!isDict(given)) {
+    throw new InvalidAgent(
+      'providers is a non-empty list of provider IDs, or an object by provider',
+    );
+  }
+  const entries = Object.entries(given);
+  if (entries.length === 0) throw new InvalidAgent('The agent has no providers');
+  const providers: string[] = [];
+  const configs: NonNullable<AgentDefinition['providerConfigs']> = {};
+  for (const [id, config] of entries) {
+    if (id === '') throw new InvalidAgent('A provider ID cannot be empty');
+    if (!isDict(config)) {
+      throw new InvalidAgent(`providers.${id} is an object of settings for ${id}`);
+    }
+    const { webSearch, compactionSettings, ...rest } = config;
+    const unknown = Object.keys(rest)[0];
+    if (unknown !== undefined) {
+      throw new InvalidAgent(
+        `providers.${id} has ${unknown}: it takes webSearch and compactionSettings`,
+      );
+    }
+    const options = providerOptionsOf(webSearch, true, `providers.${id}.webSearch`);
+    const compaction = describeCompaction(compactionSettings);
+    providers.push(id);
+    if (options !== undefined || compaction !== undefined) {
+      configs[id] = {
+        ...(options === undefined ? {} : { options }),
+        ...(compaction === undefined ? {} : { compactionSettings: compaction }),
+      };
+    }
+  }
+  return {
+    providers,
+    providerConfigs: Object.keys(configs).length === 0 ? undefined : configs,
+  };
 }
 
 /** What the agent uses that an engine may not have yet, by name. */
-function featuresOf(agent: Dict, tools: readonly unknown[]): string[] {
+function featuresOf(
+  agent: Dict,
+  tools: readonly unknown[],
+  providerConfigs: AgentDefinition['providerConfigs'],
+): string[] {
   const used = (value: unknown): boolean =>
     Array.isArray(value) ? value.length > 0 : isDict(value) && Object.keys(value).length > 0;
+  const hasCompaction =
+    used(agent['compactionSettings']) ||
+    Object.values(providerConfigs ?? {}).some((cfg) => cfg.compactionSettings !== undefined);
   return [
     ...(agent['machine'] === true ? ['machine'] : []),
     ...(used(agent['mcps']) ? ['mcps'] : []),
     ...(used(agent['subagents']) ? ['subagents'] : []),
     ...(agent['schedule'] === undefined ? [] : ['schedule']),
-    ...(used(agent['compactionSettings']) ? ['compaction-settings'] : []),
+    ...(hasCompaction ? ['compaction-settings'] : []),
     ...(tools.some((tool) => isDict(tool) && tool['codemode'] === true) ? ['codemode'] : []),
     ...(isFn(agent['instructions']) ? ['actor-instructions'] : []),
   ];
 }
 
 function describe(agent: Dict): AgentDefinition {
-  const { provider, instructions, configuration } = agent;
-  if (typeof provider !== 'string' || provider === '') {
-    throw new InvalidAgent('The agent has no provider');
-  }
+  const { instructions, configuration } = agent;
+  const { providers, providerConfigs } = describeProviders(agent['providers']);
   if (typeof instructions !== 'string' && !isFn(instructions)) {
     throw new InvalidAgent('The instructions are not text, nor a function that makes them');
   }
@@ -377,16 +447,17 @@ function describe(agent: Dict): AgentDefinition {
   if (schedule !== undefined && (!isDict(schedule) || !isFn(schedule['handler']))) {
     throw new InvalidAgent("The agent's schedule has no handler");
   }
-  const providerOptions = providerOptionsOf(agent);
-  const features = featuresOf(agent, tools);
+  const providerOptions = providerOptionsOf(agent['webSearch'], false);
+  const features = featuresOf(agent, tools, providerConfigs);
   return {
-    provider,
+    providers,
     // Made for each actor, by the agent's code, when there is one: `features` says so.
     instructions: typeof instructions === 'string' ? instructions : '',
     configuration: configuration === undefined ? null : { schema: configurationSchema ?? null },
     tools: described,
     inputs: declared,
     ...(providerOptions === undefined ? {} : { providerOptions }),
+    ...(providerConfigs === undefined ? {} : { providerConfigs }),
     ...(mcps.length === 0 ? {} : { mcps }),
     ...(subagents.length === 0 ? {} : { subagents }),
     ...(compactionSettings === undefined ? {} : { compactionSettings }),
@@ -556,6 +627,7 @@ function contextOf(sent: BundleContext, configuration: unknown, host: BundleHost
     actorName: sent.actorName,
     externalId: sent.externalId,
     configuration,
+    provider: sent.provider,
     modelId: sent.modelId,
     reasoning: sent.reasoning,
     machine: machineOf(sent.machine, host),
@@ -601,6 +673,7 @@ async function call(
         actorName: sent.actorName,
         externalId: sent.externalId,
         configuration: sent.configuration ?? undefined,
+        provider: sent.provider,
         modelId: sent.modelId,
         reasoning: sent.reasoning,
         machine:
@@ -673,7 +746,7 @@ async function call(
       context,
     );
     if (!isDict(made)) throw new Error(`create of the subagent ${called} did not return an object`);
-    const { machine, account, modelId, reasoning, configuration, ...rest } = made;
+    const { machine, provider, modelId, reasoning, configuration, ...rest } = made;
     const unknown = Object.keys(rest)[0];
     if (unknown !== undefined) {
       throw new Error(
@@ -684,8 +757,8 @@ async function call(
       const wrong = machineProblem(machine);
       if (wrong !== undefined) throw new Error(`create of the subagent ${called}: ${wrong}`);
     }
-    if (account !== undefined && (typeof account !== 'string' || account === '')) {
-      throw new Error(`create of the subagent ${called}: account is a name or an ID`);
+    if (provider !== undefined && (typeof provider !== 'string' || provider === '')) {
+      throw new Error(`create of the subagent ${called}: provider is a provider ID`);
     }
     if (modelId !== undefined && (typeof modelId !== 'string' || modelId === '')) {
       throw new Error(`create of the subagent ${called}: modelId is a string`);
@@ -698,7 +771,7 @@ async function call(
     return {
       value: {
         ...(machine === undefined ? {} : { machine: json(machine, 'The machine') }),
-        ...(account === undefined ? {} : { account }),
+        ...(provider === undefined ? {} : { provider }),
         ...(modelId === undefined ? {} : { modelId }),
         ...(reasoning === undefined ? {} : { reasoning: reasoning as string }),
         ...(configuration === undefined

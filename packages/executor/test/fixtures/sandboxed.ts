@@ -7,7 +7,7 @@ import { z } from 'zod';
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 export default new Agent({
-  provider: 'fake',
+  providers: ['fake'],
   instructions: 'You try things.',
   tools: [
     {

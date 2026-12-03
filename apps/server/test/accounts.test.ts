@@ -7,7 +7,7 @@ import type { QueryGiven } from '@acentric/client';
 import { makeId } from '@acentric/protocol';
 import type { UsageTotals } from '@acentric/protocol';
 
-import { MODEL_KEY, OTHER_MODEL_KEY, api, refusal } from './api.ts';
+import { FAKE_ACTOR, MODEL_KEY, OTHER_MODEL_KEY, api, refusal } from './api.ts';
 
 const lookup = calls({ id: 'c1', name: 'lookup_order', arguments: { id: 4411 } });
 const used = { totalInput: 40, input: 30, cacheRead: 10, output: 5 };
@@ -111,7 +111,10 @@ describe('model accounts', () => {
     const { admin, deploy, account } = await api();
     const main = account?.id ?? nobody;
     const { agent } = await deploy();
-    const { actor } = await admin.call('actors.create', { params: { agent: agent.id }, body: {} });
+    const { actor } = await admin.call('actors.create', {
+      params: { agent: agent.id },
+      body: { ...FAKE_ACTOR },
+    });
     expect((await admin.call('accounts.get', { params: { account: main } })).actors).toBe(1);
     expect(await refusal(admin.call('accounts.delete', { params: { account: main } }))).toEqual({
       code: 'conflict',
@@ -194,13 +197,16 @@ describe('model accounts', () => {
   });
 });
 
-describe('an actor’s account', () => {
-  it('is its provider’s default when none is asked for, and none at all is refused', async () => {
+describe('an actor’s accounts', () => {
+  it('use its provider’s default when none is asked for, and none at all is refused', async () => {
     const { admin, deploy, account } = await api([], { account: false });
     const { agent } = await deploy();
     expect(agent).not.toHaveProperty('account');
-    const create = (body: { account?: typeof nobody } = {}) =>
-      admin.call('actors.create', { params: { agent: agent.id }, body });
+    const create = (accounts?: { [provider: string]: typeof nobody }) =>
+      admin.call('actors.create', {
+        params: { agent: agent.id },
+        body: { ...FAKE_ACTOR, ...(accounts === undefined ? {} : { accounts }) },
+      });
     expect(account).toBeUndefined();
     expect(await refusal(create())).toEqual({ code: 'conflict', status: 409 });
     expect(await admin.call('actors.list')).toMatchObject({ items: [] });
@@ -208,10 +214,10 @@ describe('an actor’s account', () => {
     const main = await admin.call('accounts.create', {
       body: { provider: 'fake', name: 'main', apiKey: MODEL_KEY },
     });
-    expect((await create()).actor.account).toBe(main.id);
+    expect((await create()).actor.accounts).toEqual({ fake: main.id });
   });
 
-  it('is the one asked for, and none that is not an account', async () => {
+  it('are those asked for, and none that is not an account', async () => {
     const { admin, deploy } = await api();
     const own = await admin.call('accounts.create', {
       body: { provider: 'fake', name: 'own', apiKey: OTHER_MODEL_KEY },
@@ -219,18 +225,23 @@ describe('an actor’s account', () => {
     const { agent } = await deploy();
     const { actor } = await admin.call('actors.create', {
       params: { agent: agent.id },
-      body: { account: own.id },
+      body: { ...FAKE_ACTOR, accounts: { fake: own.id } },
     });
-    expect(actor.account).toBe(own.id);
-    expect((await admin.call('actors.get', { params: { actor: actor.id } })).account).toBe(own.id);
+    expect(actor.accounts).toEqual({ fake: own.id });
+    expect((await admin.call('actors.get', { params: { actor: actor.id } })).accounts).toEqual({
+      fake: own.id,
+    });
     expect(
       await refusal(
-        admin.call('actors.create', { params: { agent: agent.id }, body: { account: nobody } }),
+        admin.call('actors.create', {
+          params: { agent: agent.id },
+          body: { ...FAKE_ACTOR, accounts: { fake: nobody } },
+        }),
       ),
     ).toEqual({ code: 'invalid_request', status: 400 });
   });
 
-  it('is what its calls are made with, whichever is the default since', async () => {
+  it('are what its calls are made with, whichever is the default since', async () => {
     const answer = { ...says('Hello.'), usage: used };
     const { admin, deploy, say, account } = await api([answer, answer, answer]);
     const main = account?.id ?? nobody;
@@ -243,10 +254,14 @@ describe('an actor’s account', () => {
         group.key,
         group.totals.calls,
       ]);
-    const first = (await admin.call('actors.create', { params: { agent: agent.id }, body: {} }))
-      .actor;
+    const first = (
+      await admin.call('actors.create', { params: { agent: agent.id }, body: { ...FAKE_ACTOR } })
+    ).actor;
     const second = (
-      await admin.call('actors.create', { params: { agent: agent.id }, body: { account: own.id } })
+      await admin.call('actors.create', {
+        params: { agent: agent.id },
+        body: { ...FAKE_ACTOR, accounts: { fake: own.id } },
+      })
     ).actor;
     await say(first.id, 'One.');
     await say(second.id, 'Two.');
@@ -263,19 +278,92 @@ describe('an actor’s account', () => {
     ]);
   });
 
-  it('is not changed when the agent is deployed again, or another version is made active', async () => {
+  it('are not changed when the agent is deployed again, or another version is made active', async () => {
     const { admin, deploy, account } = await api();
     const { agent } = await deploy();
-    const { actor } = await admin.call('actors.create', { params: { agent: agent.id }, body: {} });
+    const { actor } = await admin.call('actors.create', {
+      params: { agent: agent.id },
+      body: { ...FAKE_ACTOR },
+    });
     await deploy('orders', 'orders@2');
     await admin.call('agents.update', { params: { agent: agent.id }, body: { activeVersion: 1 } });
-    expect((await admin.call('actors.get', { params: { actor: actor.id } })).account).toBe(
-      account?.id,
-    );
+    expect((await admin.call('actors.get', { params: { actor: actor.id } })).accounts).toEqual({
+      fake: account?.id,
+    });
     // An agent is given no account: only a version is made active.
     expect(
       await refusal(admin.call('agents.update', { params: { agent: agent.id }, body: {} })),
     ).toEqual({ code: 'invalid_request', status: 400 });
+  });
+
+  it('can be switched via PATCH /v1/actors/{actor}, between turns or mid-turn', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { admin, deploy, say, engine, account } = await api([
+      async () => {
+        await gate;
+        return says('First.');
+      },
+      says('Second.'),
+    ]);
+    const main = account?.id ?? nobody;
+    const own = await admin.call('accounts.create', {
+      body: { provider: 'fake', name: 'own', apiKey: OTHER_MODEL_KEY },
+    });
+    const { agent } = await deploy();
+    const { actor } = await admin.call('actors.create', {
+      params: { agent: agent.id },
+      body: { ...FAKE_ACTOR },
+    });
+    expect(actor.accounts).toEqual({ fake: main });
+
+    // Start a turn so the actor is working.
+    await admin.call('inputs.send', {
+      params: { actor: actor.id },
+      body: { type: 'message', payload: { text: 'Hi.' } },
+    });
+    await expect
+      .poll(async () => (await admin.call('actors.get', { params: { actor: actor.id } })).status)
+      .toBe('working');
+
+    // Combining accounts with between-turns fields while working is refused atomically.
+    expect(
+      await refusal(
+        admin.call('actors.update', {
+          params: { actor: actor.id },
+          body: { name: 'renamed', accounts: { fake: own.id } },
+        }),
+      ),
+    ).toEqual({ code: 'actor_busy', status: 409 });
+    expect((await admin.call('actors.get', { params: { actor: actor.id } })).accounts).toEqual({
+      fake: main,
+    });
+
+    // Switching accounts alone succeeds mid-turn and releases the old account.
+    const switched = await admin.call('actors.update', {
+      params: { actor: actor.id },
+      body: { accounts: { fake: own.id } },
+    });
+    expect(switched.accounts).toEqual({ fake: own.id });
+    expect((await admin.call('accounts.get', { params: { account: main } })).actors).toBe(0);
+    expect((await admin.call('accounts.get', { params: { account: own.id } })).actors).toBe(1);
+
+    release();
+    await engine.settled(actor.id);
+
+    // Next turn uses `own`.
+    await say(actor.id, 'Again.');
+    const usageCalls = await admin.call('usage.calls', { query: { actor: actor.id } });
+    expect(usageCalls.items.map((one) => one.account)).toEqual([own.id, main]);
+
+    // Clearing the actor's provider with null resets to the provider's current default (`main`).
+    const reset = await admin.call('actors.update', {
+      params: { actor: actor.id },
+      body: { accounts: { fake: null } },
+    });
+    expect(reset.accounts).toEqual({ fake: main });
   });
 });
 
@@ -294,7 +382,12 @@ describe('usage', () => {
     const orders = (await deploy()).agent;
     const billing = (await deploy('billing', 'billing@1')).agent;
     const create = async (agent: typeof orders) =>
-      (await admin.call('actors.create', { params: { agent: agent.id }, body: {} })).actor;
+      (
+        await admin.call('actors.create', {
+          params: { agent: agent.id },
+          body: { ...FAKE_ACTOR },
+        })
+      ).actor;
     const first = await create(orders);
     const second = await create(billing);
     await say(first.id, 'What happened to order 4411?');

@@ -19,7 +19,7 @@ const lookupOrder = tool({
 });
 
 export default new Agent({
-  provider: 'fake',
+  providers: ['fake'],
   instructions: 'You answer questions about orders.',
   configuration: z.object({ region: z.string().default('eu') }),
   tools: [

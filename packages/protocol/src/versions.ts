@@ -12,10 +12,10 @@
 export const API_VERSION = 'v1';
 
 /** The bundle protocol an agent built today speaks. */
-export const BUNDLE_PROTOCOL = 1;
+export const BUNDLE_PROTOCOL = 2;
 
 /** The bundle protocols this engine runs. */
-export const SUPPORTED_BUNDLE_PROTOCOLS: readonly number[] = [1];
+export const SUPPORTED_BUNDLE_PROTOCOLS: readonly number[] = [1, 2];
 
 /** Whether this engine runs code built for bundle protocol `version`. */
 export function supportsBundleProtocol(version: number): boolean {

@@ -80,9 +80,14 @@ describe('the route table', () => {
   it('types a call by its route', () => {
     const agent = makeId('agent', { now: 1, random: new Uint8Array(10) });
     const params: ParamsOf<'actors.create'> = { agent };
-    const body: BodyOf<'actors.create'> = { externalId: 'telegram:4411' };
+    const body: BodyOf<'actors.create'> = {
+      provider: 'anthropic',
+      modelId: 'claude-opus-5-5',
+      reasoning: 'medium',
+      externalId: 'telegram:4411',
+    };
     // @ts-expect-error An actor is not created with an ID.
-    const wrong: BodyOf<'actors.create'> = { id: 'mine' };
+    const wrong: BodyOf<'actors.create'> = { ...body, id: 'mine' };
     const created = { created: true } as ResponseOf<'actors.create'>;
     expect([params.agent, body.externalId, wrong, created.created]).toHaveLength(4);
   });

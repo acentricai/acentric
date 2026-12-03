@@ -1447,7 +1447,7 @@
             }
           },
           "400": {
-            "description": "Failed: invalid_request, invalid_configuration.",
+            "description": "Failed: invalid_request, invalid_configuration, unsupported_feature.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1571,6 +1571,19 @@
               "pattern": "^agt_[0-7][0-9a-hjkmnp-tv-z]{25}$",
               "examples": [
                 "agt_01jd3m5kq8f4xv9t6w2rhb0c7n"
+              ]
+            }
+          },
+          {
+            "name": "provider",
+            "in": "query",
+            "required": false,
+            "description": "A model provider's ID.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+              "examples": [
+                "anthropic"
               ]
             }
           },
@@ -1896,7 +1909,7 @@
       },
       "patch": {
         "operationId": "actors.update",
-        "summary": "Changes an actor, between its turns. The variables of its commands alone are changed at any time.",
+        "summary": "Changes an actor, between its turns. Its model accounts and the variables of its commands may be changed at any time.",
         "tags": [
           "actors"
         ],
@@ -1942,7 +1955,7 @@
             }
           },
           "400": {
-            "description": "Failed: invalid_request, invalid_configuration.",
+            "description": "Failed: invalid_request, invalid_configuration, unsupported_feature.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11807,20 +11820,32 @@
               }
             ]
           },
-          "account": {
-            "anyOf": [
-              {
-                "type": "string",
-                "pattern": "^acc_[0-7][0-9a-hjkmnp-tv-z]{25}$",
-                "description": "An ID of kind account, made by the engine.",
-                "examples": [
-                  "acc_01jd3m5kq8f4xv9t6w2rhb0c7n"
-                ]
-              },
-              {
-                "type": "null"
-              }
+          "provider": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+            "description": "A model provider's ID.",
+            "examples": [
+              "anthropic"
             ]
+          },
+          "accounts": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+              "description": "A model provider's ID.",
+              "examples": [
+                "anthropic"
+              ]
+            },
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^acc_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+              "description": "An ID of kind account, made by the engine.",
+              "examples": [
+                "acc_01jd3m5kq8f4xv9t6w2rhb0c7n"
+              ]
+            }
           },
           "modelId": {
             "type": "string",
@@ -11993,7 +12018,8 @@
           "deployment",
           "pinned",
           "behind",
-          "account",
+          "provider",
+          "accounts",
           "modelId",
           "reasoning",
           "configuration",
@@ -12131,14 +12157,6 @@
               "support"
             ]
           },
-          "provider": {
-            "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
-            "description": "A model provider's ID.",
-            "examples": [
-              "anthropic"
-            ]
-          },
           "activeDeployment": {
             "type": "object",
             "properties": {
@@ -12196,7 +12214,6 @@
         "required": [
           "id",
           "name",
-          "provider",
           "activeDeployment",
           "latestDeployment",
           "createdAt"
@@ -12205,13 +12222,17 @@
       "AgentDefinition": {
         "type": "object",
         "properties": {
-          "provider": {
-            "type": "string",
-            "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
-            "description": "A model provider's ID.",
-            "examples": [
-              "anthropic"
-            ]
+          "providers": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+              "description": "A model provider's ID.",
+              "examples": [
+                "anthropic"
+              ]
+            }
           },
           "instructions": {
             "type": "string"
@@ -12351,6 +12372,55 @@
               "additionalProperties": false
             }
           },
+          "providerConfigs": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+              "description": "A model provider's ID.",
+              "examples": [
+                "anthropic"
+              ]
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "options": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/Json"
+                  }
+                },
+                "compactionSettings": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "threshold": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "reserve": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          },
           "mcps": {
             "type": "array",
             "items": {
@@ -12432,7 +12502,7 @@
           }
         },
         "required": [
-          "provider",
+          "providers",
           "instructions",
           "configuration",
           "tools",
@@ -12936,6 +13006,29 @@
               "asked"
             ]
           },
+          "provider": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+            "description": "A model provider's ID.",
+            "examples": [
+              "anthropic"
+            ]
+          },
+          "account": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^acc_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+                "description": "An ID of kind account, made by the engine.",
+                "examples": [
+                  "acc_01jd3m5kq8f4xv9t6w2rhb0c7n"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "createdAt": {
             "type": "integer",
             "minimum": 0,
@@ -13404,12 +13497,12 @@
               "telegram:4411"
             ]
           },
-          "account": {
+          "provider": {
             "type": "string",
-            "pattern": "^acc_[0-7][0-9a-hjkmnp-tv-z]{25}$",
-            "description": "An ID of kind account, made by the engine.",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+            "description": "A model provider's ID.",
             "examples": [
-              "acc_01jd3m5kq8f4xv9t6w2rhb0c7n"
+              "anthropic"
             ]
           },
           "modelId": {
@@ -13427,6 +13520,25 @@
               "xhigh",
               "max"
             ]
+          },
+          "accounts": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+              "description": "A model provider's ID.",
+              "examples": [
+                "anthropic"
+              ]
+            },
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^acc_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+              "description": "An ID of kind account, made by the engine.",
+              "examples": [
+                "acc_01jd3m5kq8f4xv9t6w2rhb0c7n"
+              ]
+            }
           },
           "configuration": {
             "$ref": "#/components/schemas/Json"
@@ -13471,6 +13583,11 @@
             "maximum": 9007199254740991
           }
         },
+        "required": [
+          "provider",
+          "modelId",
+          "reasoning"
+        ],
         "additionalProperties": false
       },
       "CreateActorResponse": {
@@ -16718,6 +16835,14 @@
               }
             ]
           },
+          "provider": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+            "description": "A model provider's ID.",
+            "examples": [
+              "anthropic"
+            ]
+          },
           "modelId": {
             "type": "string",
             "minLength": 1,
@@ -16733,6 +16858,32 @@
               "xhigh",
               "max"
             ]
+          },
+          "accounts": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+              "description": "A model provider's ID.",
+              "examples": [
+                "anthropic"
+              ]
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^acc_[0-7][0-9a-hjkmnp-tv-z]{25}$",
+                  "description": "An ID of kind account, made by the engine.",
+                  "examples": [
+                    "acc_01jd3m5kq8f4xv9t6w2rhb0c7n"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
           },
           "configuration": {
             "$ref": "#/components/schemas/Json"

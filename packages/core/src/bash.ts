@@ -224,7 +224,7 @@ export function bashKind(machines: Machines, options: BashOptions = {}): TaskKin
 
     available: (actor) => actor.machine !== null,
 
-    input(args: JsonObject, actor, limits, definition): Json {
+    input(args: JsonObject, actor, limits): Json {
       if (actor.machine === null) throw new Error('you have no machine');
       const { command, cwd, ...rest } = args;
       if (typeof command !== 'string' || command.trim() === '') {
@@ -246,9 +246,8 @@ export function bashKind(machines: Machines, options: BashOptions = {}): TaskKin
         command,
         cwd: startIn,
         ...(limits.timeout === undefined ? {} : { timeout: limits.timeout }),
-        ...(definition !== undefined &&
-        options.takesImages?.(definition.provider, actor.modelId) === true
-          ? { images: definition.provider }
+        ...(options.takesImages?.(actor.provider, actor.modelId) === true
+          ? { images: actor.provider }
           : {}),
       };
       return input;

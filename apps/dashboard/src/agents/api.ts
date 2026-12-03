@@ -102,6 +102,8 @@ export const engine = {
 
   /** The model accounts an agent can be given. */
   accounts: () => api.call('accounts.list', { query: { limit: 200 } }),
+  /** The model providers the server has. */
+  modelProviders: () => api.call('modelProviders.list', {}),
 
   // Usage
   actorUsage: (id: string, signal?: AbortSignal) =>

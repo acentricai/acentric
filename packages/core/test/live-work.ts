@@ -29,12 +29,12 @@ const TARGETS = [
 
 const providers = builtInProviders();
 const servers = mcpServers();
-const MANIFEST = { protocol: 1, sdk: '0.15.0' };
+const MANIFEST = { protocol: 2, sdk: '0.15.0' };
 /** Every order that was looked up, in order. */
 const lookedUp: number[] = [];
 
 const base = (provider: string, instructions: string): AgentDefinition => ({
-  provider,
+  providers: [provider],
   instructions,
   configuration: null,
   tools: [],
@@ -146,6 +146,7 @@ for (const target of TARGETS) {
     });
     const { actor } = await engine.createActor({
       agent: agent.id,
+      provider: target.provider,
       modelId: target.model,
       reasoning: 'medium',
     });

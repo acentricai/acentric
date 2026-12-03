@@ -50,6 +50,8 @@ export type MachineEvent =
   | { readonly type: 'wake'; readonly inputs: readonly Input[]; readonly set?: ActorPatch }
   /** A person asks that a turn that failed be tried again, with nothing new. */
   | { readonly type: 'retry'; readonly set?: ActorPatch }
+  /** Wakes a call waiting in a retry backoff timer so it tries immediately with fresh attempts. */
+  | { readonly type: 'retry_now' }
   /**
    * A person changes what the actor was created with. Only between turns. `append` is put at
    * the end of its conversation: what tells its model of the change, where something must.
@@ -58,6 +60,10 @@ export type MachineEvent =
       readonly type: 'update';
       readonly set: ActorPatch;
       readonly append?: readonly Message[];
+      /** The model's reasoning from before this update is no longer sent. */
+      readonly withoutReasoning?: boolean;
+      /** Resets `sent` fingerprint to null and advances `reasoningFrom` to `nextSeq` (provider switch). */
+      readonly resetSent?: boolean;
     }
   /**
    * The model answered. `sent` names the instructions and tools the call was made with, and
@@ -256,6 +262,11 @@ export function decide(
       return { ...goesOn(model(record.nextSeq)), set: event.set ?? null };
     }
 
+    case 'retry_now': {
+      if (turn.phase !== 'model') return refuse();
+      return goesOn({ ...turn, attempt: 1, retryAt: null });
+    }
+
     case 'update': {
       if (actor.status === 'working' || turn.phase !== 'idle') return refuse();
       return {
@@ -267,6 +278,11 @@ export function decide(
         status: actor.status,
         lastTurn: actor.lastTurn,
         set: event.set,
+        ...(event.resetSent === true
+          ? { sent: { fingerprint: null, reasoningFrom: record.nextSeq } }
+          : event.withoutReasoning === true
+            ? { sent: { fingerprint: record.sent, reasoningFrom: record.nextSeq } }
+            : {}),
       };
     }
 

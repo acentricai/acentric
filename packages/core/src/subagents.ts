@@ -12,6 +12,7 @@ import { schemaToType } from '@earendil-works/pi-codemode';
 import type { CodemodeJsonSchema } from '@earendil-works/pi-codemode';
 
 import type {
+  AccountId,
   Actor,
   ActorId,
   AgentDefinition,
@@ -19,6 +20,7 @@ import type {
   Json,
   MachineEnv,
   MachineId,
+  ProviderId,
   Reasoning,
   SystemMessage,
   UserMessage,
@@ -58,8 +60,8 @@ type Spawned = {
     readonly cwd: string;
     readonly env?: MachineEnv;
   } | null;
-  /** The model account, by its name or its ID. */
-  readonly account?: string;
+  /** The model provider it runs on. Absent for the subagent's first declared provider. */
+  readonly provider?: ProviderId;
   readonly modelId?: string;
   readonly reasoning?: Reasoning;
   readonly configuration?: Json;
@@ -81,16 +83,13 @@ export type SubagentsHost = {
   call(actor: Actor, path: string, argument: Json): Promise<CallResult>;
   /** The variables an actor's commands are run with, opened. */
   envOf(actor: ActorId): Promise<MachineEnv>;
-  /**
-   * Creates the subagent. Rejects as creating any actor does, and when there is no account of
-   * the name it is given.
-   */
+  /** Creates the subagent. Rejects as creating any actor does. */
   create(given: {
     readonly agent: AgentId;
-    /** By its name or its ID. */
-    readonly account?: string;
+    readonly provider: ProviderId;
     readonly modelId?: string;
-    readonly reasoning?: Reasoning;
+    readonly reasoning: Reasoning;
+    readonly accounts: { readonly [provider: string]: AccountId };
     readonly configuration?: Json;
     readonly machine?: { readonly id: MachineId; readonly cwd: string; readonly env?: MachineEnv };
     readonly parent: { readonly id: ActorId; readonly name: string; readonly call: string };
@@ -222,11 +221,13 @@ export function subagentTools(host: SubagentsHost): OwnTool[] {
               };
       }
       try {
+        const provider = made.provider ?? (agent.definition.providers[0] as ProviderId);
         const child = await host.create({
           agent: agent.id,
-          ...(made.account === undefined ? {} : { account: made.account }),
+          provider,
           ...(made.modelId === undefined ? {} : { modelId: made.modelId }),
-          ...(made.reasoning === undefined ? {} : { reasoning: made.reasoning }),
+          reasoning: made.reasoning ?? 'medium',
+          accounts: actor.accounts,
           ...(machine === null ? {} : { machine }),
           ...(made.configuration === undefined ? {} : { configuration: made.configuration }),
           parent: { id: actor.id, name, call: call.id },

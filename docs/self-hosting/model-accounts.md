@@ -40,11 +40,23 @@ megabytes, so size the machine for it: see [settings](settings.md#claude) and
 
 ## Which account an actor uses
 
-An agent is of one provider. Each actor is given an account of that provider when it is
-created, the one asked for (`--account`, by name or ID) or the provider's default, and keeps
-it. A subagent of the same provider gets its parent's account unless its `create` says another.
+An agent declares the providers it may run on. Each actor chooses its provider when it is
+created and receives a map of provider accounts (`--account`, repeatable, at most one per
+provider), falling back to each provider's default account. Subagents inherit their parent's
+accounts map so every level in a subagent tree shares the same per-provider accounts.
 
-An account that an actor which is not archived is given cannot be removed.
+An actor's accounts can be switched at any time — between turns or mid-turn — with
+`acentric actors update <actor> --account <name>` (or `PATCH /v1/actors/{actor}` with
+`{ accounts: { <provider>: <accountId | null> } }`), or from the actor's Overview sidebar in the
+dashboard. Switching while an actor is waiting in a retry backoff timer wakes it immediately on
+the new account.
+
+Between turns, an actor can also be moved to another provider its agent declares with
+`acentric actors update <actor> --provider <provider> --model <model>` (or **Change model** in the
+dashboard's Actor Overview sidebar). Prior turns are projected into the new provider's format
+automatically without mutating stored conversation history.
+
+An account referenced by any actor that is not archived cannot be removed.
 
 ## Usage
 

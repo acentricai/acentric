@@ -305,19 +305,28 @@ describe('the Claude provider', () => {
     ]);
   });
 
-  it('refuses to go on with a conversation that was not had on Claude', async () => {
-    const { run } = setup([]);
+  it('starts a fresh session seeded with prior history when continuing a conversation from another provider', async () => {
+    const { run, sdk } = setup([text('Got it, continuing.')]);
     const elsewhere: Message = {
       role: 'assistant',
       provider: 'claude',
       api: 'anthropic-messages',
       model: 'x',
-      id: 'a0',
-      content: [],
+      content: [{ type: 'text', text: 'Earlier reply.' }],
     };
-    await expect(run([said('Hi'), elsewhere, said('Again')])).rejects.toMatchObject({
-      kind: 'invalid_request',
-    });
+    const answer = await run([said('Hi'), elsewhere, said('Again')]);
+    expect(textOf(answer)).toBe('Got it, continuing.');
+    expect(sdk.sessions[0]?.options['resume']).toBeUndefined();
+    const heardText = sdk.sessions[0]?.heard
+      .flatMap((one) =>
+        (one.message.content as readonly { readonly text?: unknown }[]).map((part) =>
+          String(part.text ?? ''),
+        ),
+      )
+      .join('\n');
+    expect(heardText).toContain('[User]: Hi');
+    expect(heardText).toContain('[Assistant]: Earlier reply.');
+    expect(heardText).toContain('Again');
   });
 
   it('stops a session that has nothing to do for a while, and resumes it at the next call', async () => {

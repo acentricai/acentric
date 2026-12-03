@@ -10,6 +10,7 @@ import { inputTypeSchema } from '../manifest.ts';
 import {
   messageSchema,
   modelIdSchema,
+  providerIdSchema,
   reasoningSchema,
   stopReasonSchema,
   usageSchema,
@@ -56,13 +57,13 @@ export const actorSchema = z
      * not. It stays on the deployment it has. Null for one that is where it is to be.
      */
     behind: z.object({ deployment: deploymentRefSchema, reason: z.string() }).nullable(),
+    /** The model provider this actor runs on. */
+    provider: providerIdSchema,
     /**
-     * The model account its calls are made with: one of its agent's provider's, given when it
-     * was created, and never changed. Null only for an actor made before actors had accounts
-     * whose agent and provider had none. One that has none, or whose account was removed while
-     * it was archived, uses its provider's default.
+     * The model accounts this actor and its subagents use, by provider ID. The account for
+     * `provider` is the one this actor's own calls are made with.
      */
-    account: accountIdSchema.nullable(),
+    accounts: z.record(providerIdSchema, accountIdSchema),
     modelId: modelIdSchema,
     reasoning: reasoningSchema,
     /** Its configuration, as its agent's schema returned it. Null for an agent that takes none. */
@@ -87,21 +88,24 @@ export const actorSchema = z
 export type Actor = z.infer<typeof actorSchema>;
 
 /**
- * What an actor is created with. None of it is needed. With an external ID that an actor of
- * the agent has already, that actor is given back and nothing is made.
+ * What an actor is created with. With an external ID that an actor of the agent has already,
+ * that actor is given back and nothing is made.
  */
 export const createActorRequestSchema = z
   .strictObject({
     name: nameSchema.optional(),
     externalId: externalIdSchema.optional(),
+    /** The model provider this actor runs on: must be one its agent declares. */
+    provider: providerIdSchema,
+    /** The model this actor runs on. */
+    modelId: modelIdSchema,
+    /** How hard the model thinks. */
+    reasoning: reasoningSchema,
     /**
-     * The model account its calls are made with: one of its agent's provider's. Without it,
-     * that provider's default. It is the actor's for as long as it is.
+     * The model accounts this actor and its subagents use, by provider ID. Any provider left
+     * out uses that provider's default account.
      */
-    account: accountIdSchema.optional(),
-    /** Without it, the default model of the agent's provider. */
-    modelId: modelIdSchema.optional(),
-    reasoning: reasoningSchema.optional(),
+    accounts: z.record(providerIdSchema, accountIdSchema).optional(),
     /** What the agent's configuration schema takes. */
     configuration: jsonSchema.optional(),
     /**
@@ -131,8 +135,20 @@ export type CreateActorResponse = z.infer<typeof createActorResponseSchema>;
 export const updateActorRequestSchema = z
   .strictObject({
     name: nameSchema.nullable().optional(),
+    /**
+     * Moves the actor to another model provider its agent declares. Requires `modelId` when
+     * changed, and is done between turns only.
+     */
+    provider: providerIdSchema.optional(),
     modelId: modelIdSchema.optional(),
     reasoning: reasoningSchema.optional(),
+    /**
+     * Model accounts to set or reset, merged by provider ID. A value of `null` resets the
+     * actor's own provider to that provider's current default account, or removes the override
+     * for any other provider. Given alone (or with `env`), changed at any time, in a turn or
+     * between them.
+     */
+    accounts: z.record(providerIdSchema, accountIdSchema.nullable()).optional(),
     /** In place of the one it has, whole. */
     configuration: jsonSchema.optional(),
     /**
@@ -143,7 +159,7 @@ export const updateActorRequestSchema = z
     version: z.union([z.number().int().positive(), z.literal('active')]).optional(),
     /**
      * The variables its commands are run with on its machine, in place of all it had. Given
-     * alone, they are changed at any time, in a turn or between them.
+     * alone (or with `accounts`), they are changed at any time, in a turn or between them.
      */
     env: machineEnvSchema.optional(),
   })
@@ -153,6 +169,7 @@ export type UpdateActorRequest = z.infer<typeof updateActorRequestSchema>;
 /** Which actors a list gives. Each filter narrows it. */
 export const listActorsQuerySchema = pageQuerySchema.extend({
   agent: agentIdSchema.optional(),
+  provider: providerIdSchema.optional(),
   status: actorStatusSchema.optional(),
   name: nameSchema.optional(),
   externalId: externalIdSchema.optional(),

@@ -17,7 +17,7 @@ const nothing: ToolSchema<{}> = {
 };
 
 export default new Agent({
-  provider: 'fake',
+  providers: ['fake'],
   instructions: 'You say hello.',
   tools: [
     { name: 'hello', description: 'Says hello.', parameters: nothing, execute: () => 'hello' },

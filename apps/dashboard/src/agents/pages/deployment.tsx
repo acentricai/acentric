@@ -212,11 +212,21 @@ function Part({ tab, definition }: { tab: DeploymentTab; definition: AgentDefini
     }
     case 'compaction': {
       const settings = definition.compactionSettings ?? {};
-      return Object.keys(settings).length === 0 ? (
-        <None>The engine’s own</None>
-      ) : (
-        <JsonCode value={settings} what="the compaction settings" />
+      const perProvider = Object.fromEntries(
+        Object.entries(definition.providerConfigs ?? {})
+          .filter(([, cfg]) => cfg.compactionSettings !== undefined)
+          .map(([provider, cfg]) => [provider, cfg.compactionSettings]),
       );
+      const hasShared = Object.keys(settings).length > 0;
+      const hasPerProvider = Object.keys(perProvider).length > 0;
+      if (!hasShared && !hasPerProvider) return <None>The engine’s own</None>;
+      const shown =
+        hasShared && hasPerProvider
+          ? { default: settings, providers: perProvider }
+          : hasShared
+            ? settings
+            : perProvider;
+      return <JsonCode value={shown} what="the compaction settings" />;
     }
     case 'raw':
       return null;

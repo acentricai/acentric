@@ -217,7 +217,12 @@ describe('the daemon, against a server', () => {
     if (program === undefined) return context.skip();
     const { actor } = await client.call('actors.create', {
       params: { agent: agentId as never },
-      body: { machine: { id: machineId, cwd: work, env: { GREETING: 'hello', HOME_OF: 'tests' } } },
+      body: {
+        provider: 'fake',
+        modelId: 'fake-1',
+        reasoning: 'medium',
+        machine: { id: machineId, cwd: work, env: { GREETING: 'hello', HOME_OF: 'tests' } },
+      },
     });
 
     plan = (step, told) => {
@@ -266,7 +271,12 @@ describe('the daemon, against a server', () => {
     if (program === undefined) return context.skip();
     const { actor } = await client.call('actors.create', {
       params: { agent: agentId as never },
-      body: { modelId: 'fake-eyes', machine: { id: machineId, cwd: work } },
+      body: {
+        provider: 'fake',
+        modelId: 'fake-eyes',
+        reasoning: 'medium',
+        machine: { id: machineId, cwd: work },
+      },
     });
     // A GIF of 1 pixel, as its file starts.
     const dot = String.raw`printf 'GIF89a\001\000\001\000\000\000' > dot.gif`;
@@ -310,7 +320,12 @@ describe('the daemon, against a server', () => {
     if (program === undefined) return context.skip();
     const { actor } = await client.call('actors.create', {
       params: { agent: agentId as never },
-      body: { machine: { id: machineId, cwd: work } },
+      body: {
+        provider: 'fake',
+        modelId: 'fake-1',
+        reasoning: 'medium',
+        machine: { id: machineId, cwd: work },
+      },
     });
 
     // It starts a command without waiting, ends its turn, and is woken by the ending.
@@ -515,7 +530,12 @@ describe('the daemon, against a server', () => {
     });
     const { actor } = await client.call('actors.create', {
       params: { agent: keeper },
-      body: { machine: { id: machineId, cwd: work, env: { GREETING: 'hello' } } },
+      body: {
+        provider: 'fake',
+        modelId: 'fake-1',
+        reasoning: 'medium',
+        machine: { id: machineId, cwd: work, env: { GREETING: 'hello' } },
+      },
     });
     /** One turn in which the model calls these tools of the agent, one after the other. */
     const tools = async (...asked: [name: string, args: { [name: string]: unknown }][]) => {
@@ -607,7 +627,12 @@ describe('the daemon, against a server', () => {
     if (program === undefined) return context.skip();
     const { actor } = await client.call('actors.create', {
       params: { agent: agentId as never },
-      body: { machine: { id: machineId, cwd: work } },
+      body: {
+        provider: 'fake',
+        modelId: 'fake-1',
+        reasoning: 'medium',
+        machine: { id: machineId, cwd: work },
+      },
     });
     plan = (step, told) =>
       step.messages.at(-1)?.role === 'user'

@@ -374,6 +374,7 @@ export type StoredKey = {
 export type ActorsQuery = PageOf & {
   readonly agent?: AgentId;
   readonly actor?: ActorId;
+  readonly provider?: string;
   readonly status?: Actor['status'];
   readonly name?: string;
   readonly externalId?: string;
@@ -680,6 +681,16 @@ export interface Store {
    * False, and nothing is kept, for an actor that is not there or has no machine.
    */
   setActorEnv(actor: ActorId, names: readonly string[], sealed: string | null): Promise<boolean>;
+  /**
+   * Keeps the actor's provider accounts map in place of all it had. It names no epoch: accounts
+   * may be changed at any moment, in a turn or between them. With `bumpReasoningFrom`, advances
+   * `reasoningFrom` to at least `nextSeq` in the same write. False for an actor that is gone.
+   */
+  setActorAccounts(
+    actor: ActorId,
+    accounts: { readonly [provider: string]: AccountId },
+    bumpReasoningFrom?: boolean,
+  ): Promise<boolean>;
   loadActor(id: ActorId): Promise<ActorRecord | undefined>;
   /** The actor of an agent with this external ID, if it has one. */
   findActor(agent: AgentId, externalId: string): Promise<ActorRecord | undefined>;

@@ -11,7 +11,7 @@ import { outputText, reasoningSummary, toolCalls } from '../../anthropic/read.ts
 import { ANTHROPIC_MODELS } from '../anthropic.ts';
 import { onlyOptions, withoutTypes } from '../../provider.ts';
 import type { Provider } from '../../provider.ts';
-import { ClaudeSessions, LABEL, PROVIDER } from './sessions.ts';
+import { ClaudeSessions, LABEL, MESSAGES_API, PROVIDER } from './sessions.ts';
 import { claudeSignIn, homeOf } from './sign-in.ts';
 import type { ClaudeSdk } from './sdk.ts';
 
@@ -112,6 +112,32 @@ export function claudeProvider(options: ClaudeOptions): Provider {
       reasoning: reasoningSummary(message.content),
       toolCalls: toolCalls(message.content),
     }),
+
+    capabilities: { files: true, fileIds: false },
+
+    encode({ text, toolCalls: calls }, model) {
+      const content = [
+        ...(text === '' ? [] : [{ type: 'text', text }]),
+        ...calls.map((call) => ({
+          type: 'tool_use',
+          id: call.id,
+          name: call.name,
+          input:
+            typeof call.arguments === 'object' &&
+            call.arguments !== null &&
+            !Array.isArray(call.arguments)
+              ? call.arguments
+              : {},
+        })),
+      ];
+      return content.length === 0
+        ? undefined
+        : { role: 'assistant', provider: PROVIDER, api: MESSAGES_API, model, content };
+    },
+
+    dropSession(session) {
+      sessions.drop(session);
+    },
 
     async close() {
       sessions.close();

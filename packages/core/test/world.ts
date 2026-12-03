@@ -5,6 +5,7 @@ import { Providers } from '@acentric/ai';
 import type { ModelRunner } from '@acentric/ai';
 import { ScriptedRunner, fakeProvider } from '@acentric/ai/testing';
 import type { Scripted } from '@acentric/ai/testing';
+import { BUNDLE_PROTOCOL } from '@acentric/protocol';
 import type { ActorEvent, ActorId, AgentDefinition, Json } from '@acentric/protocol';
 
 import { Engine } from '../src/engine.ts';
@@ -58,7 +59,7 @@ export async function eventually(check: () => boolean | Promise<boolean>): Promi
 export const LOOKUP = 'tools.lookup_order.execute';
 export const HANDLER = 'inputs.message.handler';
 /** What a deploy says of code a test wrote. */
-export const MANIFEST = { protocol: 1, sdk: '0.15.0' };
+export const MANIFEST = { protocol: BUNDLE_PROTOCOL, sdk: '0.15.0' };
 /** The name the tests' agent is deployed under, and what stands for its code. */
 export const AGENT = 'orders';
 export const CODE = 'orders@1';
@@ -76,7 +77,7 @@ export function world(given: { readonly store?: Store; readonly retrySafe?: bool
   };
 
   const definition: AgentDefinition = {
-    provider: 'fake',
+    providers: ['fake'],
     instructions: 'You answer questions about orders.',
     configuration: null,
     tools: [
@@ -167,7 +168,15 @@ export function world(given: { readonly store?: Store; readonly retrySafe?: bool
       failures,
       follow: (actor: ActorId) => it.bus.subscribe(actor, (event) => events.push(event)),
       createActor: async (as: Partial<Parameters<Engine['createActor']>[0]> = {}) =>
-        (await it.createActor({ agent: (await agent()).id, ...as })).actor,
+        (
+          await it.createActor({
+            agent: (await agent()).id,
+            provider: 'fake',
+            modelId: 'fake-1',
+            reasoning: 'medium',
+            ...as,
+          })
+        ).actor,
       say: (actor: ActorId, text: string, externalId?: string) =>
         it.send(actor, {
           type: 'message',

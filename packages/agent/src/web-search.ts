@@ -13,12 +13,13 @@ export interface ProviderWebSearch {
   openai: true | WebSearchOptions;
   chatgpt: true | WebSearchOptions;
   anthropic: true | WebSearchOptions;
+  claude: true;
 }
 
 /**
  * What an agent on provider `P` takes for `webSearch`. A provider that is known to have none
  * takes nothing. One the framework does not know is taken at its word, and the engine says
- * at the deploy whether it has a search.
+ * whether it has a search.
  */
 export type WebSearch<P extends Provider = Provider> = P extends keyof ProviderWebSearch
   ? ProviderWebSearch[P]

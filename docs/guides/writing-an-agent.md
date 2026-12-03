@@ -9,7 +9,7 @@ import { Agent, tool } from '@acentric/agent';
 import { z } from 'zod';
 
 export default new Agent({
-  provider: 'anthropic',
+  providers: ['anthropic', 'openai'],
   configuration: z.object({ shop: z.string() }),
   instructions: ({ configuration }) => `You answer customers of ${configuration.shop}.`,
   tools: [
@@ -43,22 +43,22 @@ import of a Node module fails at deploy, saying where it is.
 
 ## What an agent is made of
 
-| Option               | What it is                                                                                            |
-| -------------------- | ----------------------------------------------------------------------------------------------------- |
-| `provider`           | Whose models it runs on: `anthropic`, `openai`, `fireworks`, `chatgpt` or `claude`. It never changes. |
-| `instructions`       | What the model is told: text, or a function of what the actor was created with.                       |
-| `configuration`      | The schema of what each actor is created with.                                                        |
-| `tools`              | Its own tools. See [Tools and MCP](tools-and-mcp.md).                                                 |
-| `mcps`               | MCP servers whose tools its scripts can call. See [Tools and MCP](tools-and-mcp.md).                  |
-| `inputs`             | What can be sent to it besides a message.                                                             |
-| `machine`            | `true` when every actor works on a machine. See [Machines](machines.md).                              |
-| `subagents`          | Other agents its actors may spawn. See [Subagents](subagents.md).                                     |
-| `schedule`           | What the notice of a fired schedule says. See [Schedules](schedules.md).                              |
-| `webSearch`          | The provider's own web search, for the providers that have one.                                       |
-| `secrets`            | The names of the secrets its code reads, so a deploy can say which are not set.                       |
-| `compactionSettings` | Per model, when to compact the conversation, in place of the engine's numbers.                        |
+| Option               | What it is                                                                                                              |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `providers`          | Which providers it may run on (`anthropic`, `openai`, `fireworks`, `chatgpt`, `claude`), as a list or per-provider map. |
+| `instructions`       | What the model is told: text, or a function of what the actor was created with.                                         |
+| `configuration`      | The schema of what each actor is created with.                                                                          |
+| `tools`              | Its own tools. See [Tools and MCP](tools-and-mcp.md).                                                                   |
+| `mcps`               | MCP servers whose tools its scripts can call. See [Tools and MCP](tools-and-mcp.md).                                    |
+| `inputs`             | What can be sent to it besides a message.                                                                               |
+| `machine`            | `true` when every actor works on a machine. See [Machines](machines.md).                                                |
+| `subagents`          | Other agents its actors may spawn. See [Subagents](subagents.md).                                                       |
+| `schedule`           | What the notice of a fired schedule says. See [Schedules](schedules.md).                                                |
+| `webSearch`          | The provider's own web search, for the providers that have one.                                                         |
+| `secrets`            | The names of the secrets its code reads, so a deploy can say which are not set.                                         |
+| `compactionSettings` | Per model, when to compact the conversation, in place of the engine's numbers.                                          |
 
-Only `provider` and `instructions` are required.
+Only `providers` and `instructions` are required.
 
 ## Instructions
 
@@ -142,24 +142,24 @@ Name them in `secrets: ['SHOP_API_KEY']` and `acentric deploy` tells you which a
 Every tool's `execute`, every input's `handler`, and an MCP server's `headers` function is
 given a context:
 
-| Field                  | What it is                                                   |
-| ---------------------- | ------------------------------------------------------------ |
-| `agent`, `agentName`   | The agent's ID and name.                                     |
-| `actor`, `actorName`   | The actor's ID and name (null when it has none).             |
-| `externalId`           | Your own ID for the actor, if it was created with one.       |
-| `configuration`        | The actor's configuration, as the schema returned it.        |
-| `modelId`, `reasoning` | The model the actor runs on, and how hard it thinks.         |
-| `machine`              | Its machine, with `read`, `readText` and `write`; or `null`. |
-| `secrets`              | `get(name)`.                                                 |
+| Field                              | What it is                                                   |
+| ---------------------------------- | ------------------------------------------------------------ |
+| `agent`, `agentName`               | The agent's ID and name.                                     |
+| `actor`, `actorName`               | The actor's ID and name (null when it has none).             |
+| `externalId`                       | Your own ID for the actor, if it was created with one.       |
+| `configuration`                    | The actor's configuration, as the schema returned it.        |
+| `provider`, `modelId`, `reasoning` | The provider, model, and reasoning level the actor runs on.  |
+| `machine`                          | Its machine, with `read`, `readText` and `write`; or `null`. |
+| `secrets`                          | `get(name)`.                                                 |
 
-## Models and reasoning
+## Providers, models and reasoning
 
-The model is chosen per actor, not per agent: `acentric actors create --model <id> --reasoning
-<level>`. Without them, the provider's default model and the default reasoning. Reasoning is
+The provider, model, and reasoning level are chosen when creating each actor:
+`acentric actors create <agent> --provider <id> --model <id> --reasoning <level>`. Reasoning is
 `low`, `medium`, `high`, `xhigh` or `max`, and each provider maps it to what its models take.
 
-Which account the actor's calls are made with is chosen the same way (`--account`), or is the
-provider's default. See [Model accounts](../self-hosting/model-accounts.md).
+Model accounts can be passed per provider (`--account`, repeatable), or left to each provider's
+default. See [Model accounts](../self-hosting/model-accounts.md).
 
 ## Web search
 

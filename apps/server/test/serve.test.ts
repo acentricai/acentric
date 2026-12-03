@@ -109,9 +109,15 @@ describe('a server', () => {
     });
     const { actor } = await client.call('actors.create', {
       params: { agent: deployed.agent.id },
-      body: { configuration: { region: 'eu' }, externalId: 'telegram:4411' },
+      body: {
+        provider: 'fake',
+        modelId: 'fake-1',
+        reasoning: 'medium',
+        configuration: { region: 'eu' },
+        externalId: 'telegram:4411',
+      },
     });
-    expect(actor.account).toBe(account.id);
+    expect(actor.accounts).toEqual({ fake: account.id });
 
     const events = await turn(client, actor.id, 'Why two refunds?');
     const roles = events.flatMap((event) =>
@@ -212,7 +218,10 @@ describe('a server', () => {
         code: await bundle('camera'),
       },
     });
-    const { actor } = await client.call('actors.create', { params: { agent: agent.id }, body: {} });
+    const { actor } = await client.call('actors.create', {
+      params: { agent: agent.id },
+      body: { provider: 'fake', modelId: 'fake-1', reasoning: 'medium' },
+    });
     await client.call('inputs.send', {
       params: { actor: actor.id },
       body: { type: 'message', payload: { text: 'What is this?', picture: 3 } },
@@ -299,7 +308,12 @@ describe('a server', () => {
     });
     const { actor } = await client.call('actors.create', {
       params: { agent: deployed.agent.id },
-      body: { configuration: {} },
+      body: {
+        provider: 'fake',
+        modelId: 'fake-1',
+        reasoning: 'medium',
+        configuration: {},
+      },
     });
     await client.call('inputs.send', {
       params: { actor: actor.id },

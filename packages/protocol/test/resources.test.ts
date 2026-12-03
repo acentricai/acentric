@@ -42,7 +42,7 @@ const id = <K extends IdKind>(kind: K) => {
 };
 
 const definition = {
-  provider: 'anthropic',
+  providers: ['anthropic'],
   instructions: 'You answer questions about orders.',
   configuration: { schema: { type: 'object', properties: { region: { type: 'string' } } } },
   tools: [
@@ -64,7 +64,8 @@ const actor = () => ({
   deployment: { id: id('deployment'), version: 3 },
   pinned: false,
   behind: null,
-  account: null,
+  provider: 'anthropic',
+  accounts: {},
   modelId: 'claude-opus-5-5',
   reasoning: 'medium',
   configuration: { region: 'eu' },
@@ -76,6 +77,12 @@ const actor = () => ({
   createdAt: NOW,
   archivedAt: null,
 });
+
+const createBase = {
+  provider: 'anthropic' as const,
+  modelId: 'claude-opus-5-5',
+  reasoning: 'medium' as const,
+};
 
 describe('a deploy', () => {
   it('names the agent, and says what its code was built for', () => {
@@ -121,7 +128,7 @@ describe('a deploy', () => {
 
   it('takes a definition of an agent with no configuration, tools or inputs', () => {
     const bare = {
-      provider: 'openai',
+      providers: ['openai'],
       instructions: '',
       configuration: null,
       tools: [],
@@ -138,21 +145,28 @@ describe('an actor', () => {
     expect(actorSchema.parse({ ...one, name: 'eu-desk', externalId: null }).name).toBe('eu-desk');
   });
 
-  it('is created with nothing, or with any of what it can be given', () => {
-    expect(createActorRequestSchema.parse({})).toEqual({});
+  it('requires provider, modelId and reasoning, and takes any of what else it can be given', () => {
+    expect(createActorRequestSchema.safeParse({}).success).toBe(false);
+    expect(createActorRequestSchema.parse(createBase)).toEqual(createBase);
     const given = {
       name: 'eu-desk',
       externalId: 'telegram:4411',
+      provider: 'anthropic',
       modelId: 'claude-opus-5-5',
       reasoning: 'high',
+      accounts: { anthropic: id('account') },
       configuration: { region: 'eu' },
     };
     expect(createActorRequestSchema.parse(given)).toEqual(given);
   });
 
   it('is never created with an ID from outside', () => {
-    expect(createActorRequestSchema.safeParse({ id: id('actor') }).success).toBe(false);
-    expect(createActorRequestSchema.safeParse({ id: 'my-actor' }).success).toBe(false);
+    expect(createActorRequestSchema.safeParse({ ...createBase, id: id('actor') }).success).toBe(
+      false,
+    );
+    expect(createActorRequestSchema.safeParse({ ...createBase, id: 'my-actor' }).success).toBe(
+      false,
+    );
   });
 
   it('can lose its name, and is moved by a version, never by a deployment ID', () => {
@@ -173,7 +187,10 @@ describe('an actor', () => {
       reason: 'region: Required',
     };
     expect(actorSchema.parse({ ...actor(), behind }).behind).toEqual(behind);
-    expect(createActorRequestSchema.parse({ version: 2 })).toEqual({ version: 2 });
+    expect(createActorRequestSchema.parse({ ...createBase, version: 2 })).toEqual({
+      ...createBase,
+      version: 2,
+    });
   });
 });
 
@@ -219,27 +236,38 @@ describe('a machine', () => {
 
   it('is what an actor works on, in a working directory there, with variables by name', () => {
     const on = { id: id('machine'), cwd: '~/work' };
-    expect(createActorRequestSchema.parse({ machine: on }).machine).toEqual(on);
-    expect(createActorRequestSchema.parse({ machine: { ...on, cwd: '/srv' } }).machine?.cwd).toBe(
-      '/srv',
-    );
-    expect(createActorRequestSchema.parse({ machine: { ...on, cwd: '~' } }).machine?.cwd).toBe('~');
+    expect(createActorRequestSchema.parse({ ...createBase, machine: on }).machine).toEqual(on);
+    expect(
+      createActorRequestSchema.parse({ ...createBase, machine: { ...on, cwd: '/srv' } }).machine
+        ?.cwd,
+    ).toBe('/srv');
+    expect(
+      createActorRequestSchema.parse({ ...createBase, machine: { ...on, cwd: '~' } }).machine?.cwd,
+    ).toBe('~');
     for (const cwd of ['work', './work', '~user', '']) {
-      expect(createActorRequestSchema.safeParse({ machine: { ...on, cwd } }).success).toBe(false);
+      expect(
+        createActorRequestSchema.safeParse({ ...createBase, machine: { ...on, cwd } }).success,
+      ).toBe(false);
     }
-    expect(createActorRequestSchema.safeParse({ machine: { cwd: '~' } }).success).toBe(false);
-    expect(createActorRequestSchema.safeParse({ machine: { ...on, shell: 'zsh' } }).success).toBe(
-      false,
-    );
+    expect(
+      createActorRequestSchema.safeParse({ ...createBase, machine: { cwd: '~' } }).success,
+    ).toBe(false);
+    expect(
+      createActorRequestSchema.safeParse({ ...createBase, machine: { ...on, shell: 'zsh' } })
+        .success,
+    ).toBe(false);
     const env = { API_KEY: 'k', _x1: '' };
-    expect(createActorRequestSchema.parse({ machine: { ...on, env } }).machine?.env).toEqual(env);
+    expect(
+      createActorRequestSchema.parse({ ...createBase, machine: { ...on, env } }).machine?.env,
+    ).toEqual(env);
     for (const name of ['1ST', 'A-B', 'A B', '']) {
-      const given = { machine: { ...on, env: { [name]: 'v' } } };
+      const given = { ...createBase, machine: { ...on, env: { [name]: 'v' } } };
       expect(createActorRequestSchema.safeParse(given).success).toBe(false);
     }
-    expect(createActorRequestSchema.safeParse({ machine: { ...on, env: { A: 1 } } }).success).toBe(
-      false,
-    );
+    expect(
+      createActorRequestSchema.safeParse({ ...createBase, machine: { ...on, env: { A: 1 } } })
+        .success,
+    ).toBe(false);
     // An actor is read with the names of its variables, never their values.
     const read = { ...actor(), machine: { ...on, env: ['API_KEY'] } };
     expect(actorSchema.parse(read)).toEqual(read);

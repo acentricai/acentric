@@ -9,7 +9,7 @@ import { makeId, routes } from '@acentric/protocol';
 import type { ActorEvent } from '@acentric/protocol';
 
 import { handlers } from '../src/handlers.ts';
-import { ADMIN, BASE, MANIFEST, api, refusal } from './api.ts';
+import { ADMIN, BASE, FAKE_ACTOR, MANIFEST, api, refusal } from './api.ts';
 
 const lookup = calls({ id: 'c1', name: 'lookup_order', arguments: { id: 4411 } });
 const nobody = <K extends 'agent' | 'actor' | 'key' | 'deployment'>(kind: K) =>
@@ -78,7 +78,12 @@ describe('who a request is from', () => {
       agent.id,
     );
     expect(
-      await refusal(reader.client.call('actors.create', { params: { agent: agent.id }, body: {} })),
+      await refusal(
+        reader.client.call('actors.create', {
+          params: { agent: agent.id },
+          body: { ...FAKE_ACTOR },
+        }),
+      ),
     ).toEqual({ code: 'forbidden', status: 403 });
     expect(await refusal(reader.client.call('keys.list'))).toEqual({
       code: 'forbidden',
@@ -90,8 +95,14 @@ describe('who a request is from', () => {
     const { admin, deploy, keyed } = await api();
     const orders = (await deploy('orders')).agent;
     const billing = (await deploy('billing', 'billing@1')).agent;
-    const mine = await admin.call('actors.create', { params: { agent: orders.id }, body: {} });
-    const other = await admin.call('actors.create', { params: { agent: billing.id }, body: {} });
+    const mine = await admin.call('actors.create', {
+      params: { agent: orders.id },
+      body: { ...FAKE_ACTOR },
+    });
+    const other = await admin.call('actors.create', {
+      params: { agent: billing.id },
+      body: { ...FAKE_ACTOR },
+    });
     const ofOrders = await keyed({
       scope: { type: 'agent', agent: orders.id },
       permissions: ['agents:read', 'actors:read', 'actors:write'],
@@ -174,7 +185,7 @@ describe('agents and their versions', () => {
     const first = await deploy();
     expect(first).toMatchObject({
       created: true,
-      agent: { name: 'orders', provider: 'fake', activeDeployment: { version: 1 } },
+      agent: { name: 'orders', activeDeployment: { version: 1 } },
       deployment: { version: 1, createdBy: { type: 'key' } },
       // The code names a secret that is not set yet.
       missingSecrets: ['ORDERS_API_KEY'],
@@ -313,7 +324,10 @@ describe('agents and their versions', () => {
   it('are deleted, with their actors', async () => {
     const { admin, deploy } = await api();
     const { agent } = await deploy();
-    const { actor } = await admin.call('actors.create', { params: { agent: agent.id }, body: {} });
+    const { actor } = await admin.call('actors.create', {
+      params: { agent: agent.id },
+      body: { ...FAKE_ACTOR },
+    });
     expect(await admin.call('agents.delete', { params: { agent: agent.id } })).toBeUndefined();
     expect(await refusal(admin.call('agents.get', { params: { agent: agent.id } }))).toMatchObject({
       status: 404,
@@ -377,7 +391,7 @@ describe('actors', () => {
     const { agent } = await deploy();
     const first = await admin.call('actors.create', {
       params: { agent: agent.id },
-      body: { name: 'eu-desk', externalId: 'telegram:4411', reasoning: 'high' },
+      body: { ...FAKE_ACTOR, name: 'eu-desk', externalId: 'telegram:4411', reasoning: 'high' },
     });
     expect(first).toMatchObject({
       created: true,
@@ -398,21 +412,24 @@ describe('actors', () => {
         headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json' },
         body: JSON.stringify(body),
       });
-    const again = await create({ externalId: 'telegram:4411' });
+    const again = await create({ ...FAKE_ACTOR, externalId: 'telegram:4411' });
     expect(again.status).toBe(200);
     expect(await again.json()).toMatchObject({ created: false, actor: { id: first.actor.id } });
-    expect((await create({})).status).toBe(201);
+    expect((await create({ ...FAKE_ACTOR })).status).toBe(201);
 
     expect(
       await refusal(
-        admin.call('actors.create', { params: { agent: agent.id }, body: { name: 'eu-desk' } }),
+        admin.call('actors.create', {
+          params: { agent: agent.id },
+          body: { ...FAKE_ACTOR, name: 'eu-desk' },
+        }),
       ),
     ).toEqual({ code: 'name_taken', status: 409 });
     expect(
       await refusal(
         admin.call('actors.create', {
           params: { agent: agent.id },
-          body: { configuration: { region: 'eu' } },
+          body: { ...FAKE_ACTOR, configuration: { region: 'eu' } },
         }),
       ),
     ).toEqual({ code: 'invalid_configuration', status: 400 });
@@ -425,7 +442,7 @@ describe('actors', () => {
     for (const name of ['one', 'two', 'three']) {
       const { actor } = await admin.call('actors.create', {
         params: { agent: agent.id },
-        body: { name },
+        body: { ...FAKE_ACTOR, name },
       });
       made.push(actor.id);
     }
@@ -450,7 +467,10 @@ describe('actors', () => {
     const { admin, deploy } = await api();
     const { agent } = await deploy();
     await deploy('orders', 'orders@2');
-    const { actor } = await admin.call('actors.create', { params: { agent: agent.id }, body: {} });
+    const { actor } = await admin.call('actors.create', {
+      params: { agent: agent.id },
+      body: { ...FAKE_ACTOR },
+    });
     const changed = await admin.call('actors.update', {
       params: { actor: actor.id },
       body: { name: 'eu-desk', reasoning: 'high', version: 1 },
@@ -471,7 +491,10 @@ describe('actors', () => {
   it('are put away and taken out again, and take nothing while they are away', async () => {
     const { admin, deploy } = await api();
     const { agent } = await deploy();
-    const { actor } = await admin.call('actors.create', { params: { agent: agent.id }, body: {} });
+    const { actor } = await admin.call('actors.create', {
+      params: { agent: agent.id },
+      body: { ...FAKE_ACTOR },
+    });
     const params = { actor: actor.id };
     expect((await admin.call('actors.archive', { params })).status).toBe('archived');
     expect(
@@ -494,7 +517,10 @@ describe('actors', () => {
   it('are deleted once they are archived, with their subagents, and the deletion is written down', async () => {
     const { admin, deploy } = await api();
     const { agent } = await deploy();
-    const { actor } = await admin.call('actors.create', { params: { agent: agent.id }, body: {} });
+    const { actor } = await admin.call('actors.create', {
+      params: { agent: agent.id },
+      body: { ...FAKE_ACTOR },
+    });
     const params = { actor: actor.id };
     expect(await refusal(admin.call('actors.delete', { params }))).toEqual({
       code: 'conflict',
@@ -519,7 +545,10 @@ describe('a conversation', () => {
   it('is a message sent, a turn taken, and the messages read back', async () => {
     const { admin, deploy, say } = await api([lookup, says('It was refunded twice.')]);
     const { agent } = await deploy();
-    const { actor } = await admin.call('actors.create', { params: { agent: agent.id }, body: {} });
+    const { actor } = await admin.call('actors.create', {
+      params: { agent: agent.id },
+      body: { ...FAKE_ACTOR },
+    });
     const sent = await say(actor.id, 'Why two refunds?');
     expect(sent.status).toBe('accepted');
 
@@ -548,7 +577,10 @@ describe('a conversation', () => {
   it('answers a send 202, once the input is stored', async () => {
     const { app, admin, deploy } = await api([says('Hello.')]);
     const { agent } = await deploy();
-    const { actor } = await admin.call('actors.create', { params: { agent: agent.id }, body: {} });
+    const { actor } = await admin.call('actors.create', {
+      params: { agent: agent.id },
+      body: { ...FAKE_ACTOR },
+    });
     const response = await app.request(`${BASE}/v1/actors/${actor.id}/inputs`, {
       method: 'POST',
       headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json' },
@@ -566,7 +598,10 @@ describe('a conversation', () => {
   it('is read from either end, a page at a time', async () => {
     const { admin, deploy, say } = await api([says('One.'), says('Two.'), says('Three.')]);
     const { agent } = await deploy();
-    const { actor } = await admin.call('actors.create', { params: { agent: agent.id }, body: {} });
+    const { actor } = await admin.call('actors.create', {
+      params: { agent: agent.id },
+      body: { ...FAKE_ACTOR },
+    });
     for (const text of ['First.', 'Second.', 'Third.']) await say(actor.id, text);
     const params = { actor: actor.id };
     const seqs = async (query: Parameters<typeof admin.call<'messages.list'>>[1]['query']) => {
@@ -596,7 +631,10 @@ describe('a conversation', () => {
   it('refuses an input the agent has none of, and one its code refuses', async () => {
     const { admin, deploy } = await api();
     const { agent } = await deploy();
-    const { actor } = await admin.call('actors.create', { params: { agent: agent.id }, body: {} });
+    const { actor } = await admin.call('actors.create', {
+      params: { agent: agent.id },
+      body: { ...FAKE_ACTOR },
+    });
     const params = { actor: actor.id };
     expect(
       await refusal(admin.call('inputs.send', { params, body: { type: 'github.push' } })),
@@ -611,7 +649,10 @@ describe('a conversation', () => {
   it('is ended in the middle of a turn by an interrupt', async () => {
     const { admin, deploy, engine } = await api([() => new Promise(() => {})]);
     const { agent } = await deploy();
-    const { actor } = await admin.call('actors.create', { params: { agent: agent.id }, body: {} });
+    const { actor } = await admin.call('actors.create', {
+      params: { agent: agent.id },
+      body: { ...FAKE_ACTOR },
+    });
     const params = { actor: actor.id };
     await admin.call('inputs.send', { params, body: { type: 'message', payload: { text: 'Hi' } } });
     // Busy: what is done only between turns is refused.
@@ -652,7 +693,10 @@ describe('following an actor', () => {
   it('is sent where it stands, then each message as it is stored, then that it is idle', async () => {
     const { admin, deploy, streams } = await api([lookup, says('It was refunded twice.')]);
     const { agent } = await deploy();
-    const { actor } = await admin.call('actors.create', { params: { agent: agent.id }, body: {} });
+    const { actor } = await admin.call('actors.create', {
+      params: { agent: agent.id },
+      body: { ...FAKE_ACTOR },
+    });
     const stop = new AbortController();
     const following = follow(admin.events(actor.id, { signal: stop.signal }), stop, idleAfterWork);
     await expect.poll(() => streams.size).toBe(1);
@@ -679,7 +723,10 @@ describe('following an actor', () => {
   it('is caught up from where one left off, by the query or as a browser says it', async () => {
     const { app, admin, deploy, say } = await api([says('One.'), says('Two.')]);
     const { agent } = await deploy();
-    const { actor } = await admin.call('actors.create', { params: { agent: agent.id }, body: {} });
+    const { actor } = await admin.call('actors.create', {
+      params: { agent: agent.id },
+      body: { ...FAKE_ACTOR },
+    });
     await say(actor.id, 'First.');
     await say(actor.id, 'Second.');
 
@@ -716,7 +763,10 @@ describe('following an actor', () => {
   it('is ended when the server stops', async () => {
     const { admin, deploy, streams } = await api();
     const { agent } = await deploy();
-    const { actor } = await admin.call('actors.create', { params: { agent: agent.id }, body: {} });
+    const { actor } = await admin.call('actors.create', {
+      params: { agent: agent.id },
+      body: { ...FAKE_ACTOR },
+    });
     const seen: ActorEvent[] = [];
     const following = (async () => {
       for await (const event of admin.events(actor.id)) seen.push(event);
@@ -764,7 +814,7 @@ describe('API keys', () => {
     });
     const { actor } = await service.client.call('actors.create', {
       params: { agent: agent.id },
-      body: {},
+      body: { ...FAKE_ACTOR },
     });
     const handed = await service.client.call('keys.create', {
       body: {

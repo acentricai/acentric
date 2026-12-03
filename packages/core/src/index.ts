@@ -37,5 +37,7 @@ export * from './own-tool.ts';
 export * from './scaffold.ts';
 export * from './families.ts';
 export { NOTICE_TAG, asSent } from './sent.ts';
+export * from './providers.ts';
+export * from './project.ts';
 export * from './engine.ts';
 export * from './runners.ts';

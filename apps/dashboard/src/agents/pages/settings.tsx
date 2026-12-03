@@ -8,7 +8,7 @@ import { fullTime } from '../../format.ts';
 import { Button, CopyButton, LoadError, PageHeader } from '../../machines/ui.tsx';
 import { may, useMe } from '../../me.ts';
 import { Skeleton } from '../../ui.tsx';
-import { useAgent } from '../queries.ts';
+import { useAgent, useDeployment } from '../queries.ts';
 import { DeleteAgent } from './agents.tsx';
 import '../agents.css';
 
@@ -27,6 +27,7 @@ function Row({ name, children }: { name: string; children: ReactNode }) {
 export function SettingsPage() {
   const { agent: id } = useParams({ strict: false }) as { agent: string };
   const agent = useAgent(id);
+  const active = useDeployment(id, agent.data?.activeDeployment.id);
   const me = useMe();
   const navigate = useNavigate();
   const [deleting, setDeleting] = useState(false);
@@ -55,9 +56,13 @@ export function SettingsPage() {
                 <CopyButton value={agent.data.id} what="the agent's ID" />
               </span>
             </Row>
-            <Row name="Provider">
-              <span className="prefs-row__plain mono">{agent.data.provider}</span>
-            </Row>
+            {active.data !== undefined && (
+              <Row name="Providers">
+                <span className="prefs-row__plain mono">
+                  {active.data.definition.providers.join(', ')}
+                </span>
+              </Row>
+            )}
             <Row name="Created">
               <span className="prefs-row__plain">{fullTime(agent.data.createdAt)}</span>
             </Row>

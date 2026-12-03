@@ -156,7 +156,13 @@ export async function seed(data: string, version: string): Promise<Facts> {
       (
         await client.call('actors.create', {
           params: { agent: agent as never },
-          body: { name, ...(configuration === undefined ? {} : { configuration }) },
+          body: {
+            provider: 'fake',
+            modelId: 'fake-1',
+            reasoning: 'medium',
+            name,
+            ...(configuration === undefined ? {} : { configuration }),
+          },
         })
       ).actor;
     const asking = await actorOf(orders.id, 'asking', { region: 'us' });

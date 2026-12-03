@@ -54,7 +54,8 @@ export function storeSuite(name: string, open: () => Promise<Store>): void {
       deployment: { id: makeId('deployment', { now: NOW, random: random() }), version: 1 },
       pinned: false,
       behind: null,
-      account: null,
+      provider: 'fake',
+      accounts: {},
       modelId: 'fake-1',
       reasoning: 'medium',
       configuration: { region: 'eu' },
@@ -113,7 +114,6 @@ export function storeSuite(name: string, open: () => Promise<Store>): void {
         agent: {
           id,
           name: called,
-          provider: 'fake',
           activeDeployment: ref,
           latestDeployment: ref,
           createdAt: NOW,
@@ -122,9 +122,9 @@ export function storeSuite(name: string, open: () => Promise<Store>): void {
           ...ref,
           agent: id,
           hash: 'a'.repeat(64),
-          manifest: { protocol: 1, sdk: '0.15.0' },
+          manifest: { protocol: 2, sdk: '0.15.0' },
           definition: {
-            provider: 'fake',
+            providers: ['fake'],
             instructions: '',
             configuration: null,
             tools: [],
@@ -330,7 +330,7 @@ export function storeSuite(name: string, open: () => Promise<Store>): void {
 
     describe('agents and their deployments', () => {
       const definition: AgentDefinition = {
-        provider: 'fake',
+        providers: ['fake'],
         instructions: 'You answer questions about orders.',
         configuration: null,
         tools: [],
@@ -341,7 +341,7 @@ export function storeSuite(name: string, open: () => Promise<Store>): void {
         agent,
         version,
         hash: String(version).repeat(64).slice(0, 64),
-        manifest: { protocol: 1, sdk: '0.15.0' },
+        manifest: { protocol: 2, sdk: '0.15.0' },
         definition,
         createdBy: { type: 'system' },
         createdAt: NOW + version,
@@ -354,7 +354,6 @@ export function storeSuite(name: string, open: () => Promise<Store>): void {
       ): Agent => ({
         id,
         name: called,
-        provider: 'fake',
         activeDeployment: { id: active.id, version: active.version },
         latestDeployment: { id: latest.id, version: latest.version },
         createdAt: NOW,
@@ -481,7 +480,6 @@ export function storeSuite(name: string, open: () => Promise<Store>): void {
           deployment: next,
           pinned: true,
           behind: null,
-          account: null,
         } as const;
         await store.commit(actor.id, 1, idle({ set }));
         const record = await store.loadActor(actor.id);
@@ -697,7 +695,7 @@ export function storeSuite(name: string, open: () => Promise<Store>): void {
           hash: 'a'.repeat(64),
           manifest: { protocol: 1, sdk: '0.15.0' },
           definition: {
-            provider: 'fake',
+            providers: ['fake'],
             instructions: '',
             configuration: null,
             tools: [],
@@ -710,7 +708,6 @@ export function storeSuite(name: string, open: () => Promise<Store>): void {
         const agent: Agent = {
           id,
           name: 'orders',
-          provider: 'fake',
           activeDeployment: ref,
           latestDeployment: ref,
           createdAt: NOW,
@@ -1192,12 +1189,16 @@ export function storeSuite(name: string, open: () => Promise<Store>): void {
         await store.addAccount(account);
         const id = account.account.id;
         const agent = agentId();
-        const live = actorOf(agent, { account: id });
-        const archived = actorOf(agent, { account: id, status: 'archived', archivedAt: NOW });
+        const live = actorOf(agent, { accounts: { fake: id } });
+        const archived = actorOf(agent, {
+          accounts: { fake: id },
+          status: 'archived',
+          archivedAt: NOW,
+        });
         await store.createActor(live);
         await store.createActor(archived);
         await store.createActor(actorOf(agent));
-        expect((await store.loadActor(live.id))?.actor.account).toBe(id);
+        expect((await store.loadActor(live.id))?.actor.accounts).toEqual({ fake: id });
         expect(await store.actorsGiven(id)).toBe(1);
 
         expect(await store.actorsGiven(accountOf('spare').account.id)).toBe(0);

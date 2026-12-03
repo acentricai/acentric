@@ -43,6 +43,15 @@ function useAccounts(enabled: boolean) {
   return useQuery({ queryKey: ['accounts', 'list'], queryFn: () => engine.accounts(), enabled });
 }
 
+/** The model providers this server has, for one who may list them. */
+function useModelProviders(enabled: boolean) {
+  return useQuery({
+    queryKey: ['model-providers', 'list'],
+    queryFn: () => engine.modelProviders(),
+    enabled,
+  });
+}
+
 type Action = { kind: 'archive' | 'delete'; actor: Actor };
 
 export function ActorsPage() {
@@ -120,19 +129,25 @@ export function ActorsPage() {
               cell: (actor) => <span className="mono">{version(actor.deployment.version)}</span>,
             },
             {
+              name: 'Provider',
+              cell: (actor) => <span className="mono">{actor.provider}</span>,
+            },
+            {
               name: 'Model',
               cell: (actor) => <span className="mono agent-model">{actor.modelId}</span>,
             },
             {
               name: 'Account',
-              cell: (actor) =>
-                actor.account === null ? (
+              cell: (actor) => {
+                const chosen = actor.accounts[actor.provider];
+                return chosen === undefined ? (
                   <span className="ac-table__muted">{NOTHING}</span>
                 ) : (
-                  <span className="mono" title={actor.account}>
-                    {accountNames.get(actor.account) ?? actor.account}
+                  <span className="mono" title={chosen}>
+                    {accountNames.get(chosen) ?? chosen}
                   </span>
-                ),
+                );
+              },
             },
             {
               name: 'Machine',
@@ -267,8 +282,10 @@ function NewActor({ agent, onClose }: { agent: string; onClose: () => void }) {
   // Only one who manages accounts may list them: any other is given the provider's default.
   const listsAccounts = holds(me.data, 'accounts:manage');
   const accounts = useAccounts(listsAccounts);
+  const modelProviders = useModelProviders(listsAccounts);
   const formId = useId();
   const [name, setName] = useState('');
+  const [provider, setProvider] = useState('');
   const [account, setAccount] = useState('');
   const [modelId, setModelId] = useState('');
   const [reasoning, setReasoning] = useState<Reasoning>('medium');
@@ -278,11 +295,15 @@ function NewActor({ agent, onClose }: { agent: string; onClose: () => void }) {
   const [configuration, setConfiguration] = useState('{}');
   const [invalid, setInvalid] = useState<string | null>(null);
   const definition = active.data?.definition;
-  const provider = detail.data?.provider;
+  const declaredProviders = definition?.providers ?? [];
+  const chosenProvider = provider !== '' ? provider : (declaredProviders[0] ?? '');
+  const providerInfo = (modelProviders.data?.data ?? []).find((one) => one.id === chosenProvider);
+  const effectiveModel =
+    modelId.trim() !== '' ? modelId.trim() : (providerInfo?.defaultModel ?? '');
   const takesConfiguration = definition !== undefined && definition.configuration !== null;
   // Its agent says whether its actors work on a machine: all of them do, or none.
   const onMachine = definition?.features?.includes('machine') === true;
-  const own = (accounts.data?.items ?? []).filter((one) => one.provider === provider);
+  const own = (accounts.data?.items ?? []).filter((one) => one.provider === chosenProvider);
   const fallback = own.find((one) => one.default);
   const create = useMutation({
     mutationFn: (body: CreateActorRequest) => engine.createActor(agent, body),
@@ -316,6 +337,14 @@ function NewActor({ agent, onClose }: { agent: string; onClose: () => void }) {
         onSubmit={(event) => {
           event.preventDefault();
           if (create.isPending) return;
+          if (chosenProvider === '') {
+            setInvalid('Choose a provider');
+            return;
+          }
+          if (effectiveModel === '') {
+            setInvalid('Give a model ID');
+            return;
+          }
           let parsed: Json | undefined;
           if (takesConfiguration) {
             try {
@@ -333,9 +362,10 @@ function NewActor({ agent, onClose }: { agent: string; onClose: () => void }) {
           setInvalid(null);
           create.mutate({
             ...(name.trim() === '' ? {} : { name: name.trim() }),
-            ...(account === '' ? {} : { account: account as never }),
-            ...(modelId.trim() === '' ? {} : { modelId: modelId.trim() }),
+            provider: chosenProvider,
+            modelId: effectiveModel,
             reasoning,
+            ...(account === '' ? {} : { accounts: { [chosenProvider]: account as never } }),
             ...(machine.trim() === ''
               ? {}
               : {
@@ -361,6 +391,19 @@ function NewActor({ agent, onClose }: { agent: string; onClose: () => void }) {
             />
           )}
         </Field>
+        <Field label="Provider">
+          {() => (
+            <Dropdown
+              label="Provider"
+              value={chosenProvider}
+              options={declaredProviders.map((one) => ({ value: one, label: one }))}
+              onChange={(next) => {
+                setProvider(next);
+                setAccount('');
+              }}
+            />
+          )}
+        </Field>
         {listsAccounts && (
           <Field label="Account">
             {() => (
@@ -368,7 +411,7 @@ function NewActor({ agent, onClose }: { agent: string; onClose: () => void }) {
                 label="Account"
                 value={account}
                 {...(accounts.data === undefined ? { placeholder: 'Loading…' } : {})}
-                empty={`No ${provider ?? ''} account yet`}
+                empty={`No ${chosenProvider} account yet`}
                 options={
                   own.length === 0
                     ? []
@@ -392,7 +435,7 @@ function NewActor({ agent, onClose }: { agent: string; onClose: () => void }) {
               className="ac-input mono"
               value={modelId}
               spellCheck={false}
-              placeholder="The provider’s default"
+              placeholder={providerInfo?.defaultModel ?? 'Model ID'}
               onChange={(event) => setModelId(event.target.value)}
             />
           )}

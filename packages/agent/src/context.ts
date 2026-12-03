@@ -2,7 +2,7 @@
 // MCP server's `headers` when it is a function.
 
 import type { ActorMachine } from './actor.ts';
-import type { Reasoning } from './models.ts';
+import type { Provider, Reasoning } from './models.ts';
 
 /** Reads the agent's secrets by name. They are set on the engine, never in the agent's code. */
 export type Secrets = {
@@ -61,6 +61,8 @@ export type Context<TConfig = unknown, TMachine extends Machine | null = Machine
   readonly externalId: string | null;
   /** What the actor was created with. `undefined` for an agent with no `configuration` schema. */
   readonly configuration: TConfig;
+  /** The model provider the actor runs on. */
+  readonly provider: Provider;
   /** The model the actor runs on. */
   readonly modelId: string;
   /** How hard the actor's model thinks. */

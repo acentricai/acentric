@@ -42,14 +42,13 @@ function world(keys: boolean = true) {
   const signedIn = { ...provider('signed-in'), credentials: ['access_token'] as const };
   const providers = new Providers([provider('fake'), provider('other'), signedIn]);
   const accounts = new Accounts({ store, secrets, providers, audit, clock: () => NOW });
-  /** An agent of a provider, as a deploy makes one. */
+  /** An agent, as a deploy makes one. */
   const agent = async (name: string, of = 'fake'): Promise<Agent> => {
     const agentId = id('agent');
     const ref = { id: id('deployment'), version: 1 };
     const one: Agent = {
       id: agentId,
       name,
-      provider: of,
       activeDeployment: ref,
       latestDeployment: ref,
       createdAt: NOW,
@@ -60,8 +59,14 @@ function world(keys: boolean = true) {
         ...ref,
         agent: agentId,
         hash: 'a'.repeat(64),
-        manifest: { protocol: 1, sdk: '0.15.0' },
-        definition: { provider: of, instructions: '', configuration: null, tools: [], inputs: [] },
+        manifest: { protocol: 2, sdk: '0.15.0' },
+        definition: {
+          providers: [of],
+          instructions: '',
+          configuration: null,
+          tools: [],
+          inputs: [],
+        },
         createdBy: BY,
         createdAt: NOW,
       },
@@ -86,7 +91,8 @@ function world(keys: boolean = true) {
       deployment: of.activeDeployment,
       pinned: false,
       behind: null,
-      account,
+      provider: 'fake',
+      accounts: account === null ? {} : { fake: account },
       modelId: 'fake-1',
       reasoning: 'low',
       configuration: null,
@@ -199,37 +205,50 @@ describe('a provider’s default account', () => {
   });
 });
 
-describe('the account a new actor is given', () => {
-  it('is the one asked for, of its agent’s provider, or else that provider’s default', async () => {
+describe('the accounts a new actor is given', () => {
+  it('are those asked for, plus its provider’s default when left out', async () => {
     const { accounts } = world();
     const main = await accounts.add(BY, { provider: 'fake', name: 'main', apiKey: 'good' });
     const own = await accounts.add(BY, { provider: 'fake', name: 'own', apiKey: 'better' });
-    expect(await accounts.choose('fake')).toBe(main.id);
-    expect(await accounts.choose('fake', own.id)).toBe(own.id);
-    // A default made later is what the next actor is given.
-    await accounts.update(BY, own.id, { default: true });
-    expect(await accounts.choose('fake')).toBe(own.id);
-  });
-
-  it('is none of another provider’s, or none there is, and is refused while there is none', async () => {
-    const { accounts } = world();
-    await expect(accounts.choose('fake')).rejects.toThrow(
-      'There is no model account for Fake: add one before creating an actor',
-    );
-    await expect(accounts.choose('fake')).rejects.toMatchObject({ code: 'conflict' });
     const elsewhere = await accounts.add(BY, {
       provider: 'other',
       name: 'elsewhere',
       apiKey: 'good',
     });
-    await expect(accounts.choose('fake', elsewhere.id)).rejects.toThrow(
-      'The account elsewhere is of other, and the agent of fake',
+    expect(await accounts.resolve('fake')).toEqual({ fake: main.id });
+    expect(await accounts.resolve('fake', { fake: own.id, other: elsewhere.id })).toEqual({
+      fake: own.id,
+      other: elsewhere.id,
+    });
+    // Extra providers for subagents are kept while this actor's provider uses its default.
+    expect(await accounts.resolve('fake', { other: elsewhere.id })).toEqual({
+      fake: main.id,
+      other: elsewhere.id,
+    });
+    // A default made later is what the next actor is given.
+    await accounts.update(BY, own.id, { default: true });
+    expect(await accounts.resolve('fake')).toEqual({ fake: own.id });
+  });
+
+  it('refuses an account of another provider, an unknown one, or a provider with no account', async () => {
+    const { accounts } = world();
+    await expect(accounts.resolve('fake')).rejects.toThrow(
+      'There is no model account for Fake: add one before creating an actor',
     );
-    await expect(accounts.choose('fake', elsewhere.id)).rejects.toMatchObject({
+    await expect(accounts.resolve('fake')).rejects.toMatchObject({ code: 'conflict' });
+    const elsewhere = await accounts.add(BY, {
+      provider: 'other',
+      name: 'elsewhere',
+      apiKey: 'good',
+    });
+    await expect(accounts.resolve('fake', { fake: elsewhere.id })).rejects.toThrow(
+      'The account elsewhere is of other, not fake',
+    );
+    await expect(accounts.resolve('fake', { fake: elsewhere.id })).rejects.toMatchObject({
       code: 'invalid_request',
     });
     const nobody = makeId('account', { now: NOW, random: new Uint8Array(10).fill(9) });
-    await expect(accounts.choose('fake', nobody)).rejects.toMatchObject({
+    await expect(accounts.resolve('fake', { fake: nobody })).rejects.toMatchObject({
       code: 'invalid_request',
     });
   });
@@ -292,7 +311,7 @@ describe('an account actors were given', () => {
     await accounts.remove(BY, main.id);
     await expect(accounts.get(main.id)).rejects.toMatchObject({ code: 'not_found' });
     // The archived one keeps the ID, and is called with the default if it is unarchived.
-    expect((await store.loadActor(gone.id))?.actor.account).toBe(main.id);
+    expect((await store.loadActor(gone.id))?.actor.accounts['fake']).toBe(main.id);
     const spare = await accounts.add(BY, { provider: 'fake', name: 'spare', apiKey: 'better' });
     expect(await keyOf(gone)).toEqual({ account: spare.id, key: 'better' });
   });

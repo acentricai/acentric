@@ -2,7 +2,15 @@
 // the types of everything an agent is made of.
 
 export { Agent } from './agent.ts';
-export type { AgentOptions, AnyAgent, ConfigurationOf, CreateActorOf, InputsOf } from './agent.ts';
+export type {
+  AgentOptions,
+  AgentProviders,
+  AnyAgent,
+  ConfigurationOf,
+  CreateActorOf,
+  InputsOf,
+  ProviderConfig,
+} from './agent.ts';
 export type { ActorMachine, CreateActor } from './actor.ts';
 export type { CompactionSettings, ModelCompaction } from './compaction.ts';
 export type {

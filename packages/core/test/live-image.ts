@@ -49,7 +49,7 @@ function png(red: number, green: number, blue: number): Buffer {
 const picture = png(220, 20, 30).toString('base64');
 const providers = builtInProviders();
 const definitionOf = (provider: string): AgentDefinition => ({
-  provider,
+  providers: [provider],
   instructions: 'You answer in one word.',
   configuration: null,
   tools: [],
@@ -89,10 +89,15 @@ let failed = false;
 for (const target of TARGETS) {
   const { agent } = await engine.deploy({
     agent: `colours-${target.provider}`,
-    manifest: { protocol: 1, sdk: '0.15.0' },
+    manifest: { protocol: 2, sdk: '0.15.0' },
     code: target.provider,
   });
-  const { actor } = await engine.createActor({ agent: agent.id, modelId: target.model });
+  const { actor } = await engine.createActor({
+    agent: agent.id,
+    provider: target.provider,
+    modelId: target.model,
+    reasoning: 'medium',
+  });
   // Twice: the second call sends the picture again, read from the blob store again.
   for (let turn = 0; turn < 2; turn += 1) {
     await engine.send(actor.id, { type: 'message', payload: {} });

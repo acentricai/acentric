@@ -170,7 +170,10 @@ describe('signing in with ChatGPT', () => {
     expect(listed).not.toContain('refresh-1');
     expect(listed).not.toContain(CLIENT);
 
-    const { runner } = await accounts.access({ account: account.id } as Actor, 'chatgpt');
+    const { runner } = await accounts.access(
+      { accounts: { chatgpt: account.id } } as unknown as Actor,
+      'chatgpt',
+    );
     const step = {
       model: 'gpt-6.2-sol',
       reasoning: 'low' as const,

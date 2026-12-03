@@ -54,7 +54,8 @@ const actorOf = (): Actor => {
     deployment: { id: makeId('deployment', { now: NOW, random: random(3) }), version: 1 },
     pinned: false,
     behind: null,
-    account: null,
+    provider: 'fake',
+    accounts: {},
     modelId: 'fake-1',
     reasoning: 'medium',
     configuration: null,
@@ -240,15 +241,18 @@ describe('the store on SQLite', () => {
 
     await (await SqliteStore.open(path)).close();
     const after = new DatabaseSync(path);
-    expect(after.prepare('SELECT id, account_id FROM actors ORDER BY id').all()).toEqual([
+    expect(after.prepare('SELECT id, provider, accounts FROM actors ORDER BY id').all()).toEqual([
       // Its agent's account, the account its provider's default, and none where there was none.
-      { id: 'act_default', account_id: 'acc_main' },
-      { id: 'act_given', account_id: 'acc_own' },
-      { id: 'act_none', account_id: null },
+      { id: 'act_default', provider: 'fake', accounts: JSON.stringify({ fake: 'acc_main' }) },
+      { id: 'act_given', provider: 'fake', accounts: JSON.stringify({ fake: 'acc_own' }) },
+      { id: 'act_none', provider: 'other', accounts: '{}' },
     ]);
-    // An agent has no account of its own any more.
+    // An agent has no account or fixed provider of its own any more.
     const columns = after.prepare('PRAGMA table_info(agents)').all() as { name: string }[];
     expect(columns.map((column) => column.name)).not.toContain('account_id');
+    expect(columns.map((column) => column.name)).not.toContain('provider');
+    const actorColumns = after.prepare('PRAGMA table_info(actors)').all() as { name: string }[];
+    expect(actorColumns.map((column) => column.name)).not.toContain('account_id');
     after.close();
   });
 

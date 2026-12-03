@@ -58,14 +58,13 @@ function withAgents(role: Role = 'owner') {
 }
 
 describe('the Agents page', () => {
-  it('lists the agents, with their newest version and provider, and opens one', async () => {
+  it('lists the agents, with their newest version, and opens one', async () => {
     const { server, orders } = withAgents();
     const page = open('/agents', server);
     await screen.findByText('orders');
     expect(cells('Agents')).toEqual(['orders', 'billing']);
     const row = screen.getByText('orders').closest('tr') as HTMLElement;
     expect(within(row).getByText('v2')).toBeTruthy();
-    expect(within(row).getByText('openai')).toBeTruthy();
     fireEvent.click(screen.getByText('orders'));
     await waitFor(() => expect(page.where()).toBe(`/agents/${orders.id}`));
   });
@@ -192,9 +191,9 @@ describe('an agent’s Actors', () => {
 
   it('lists them with how they stand and the account each is called with', async () => {
     const { server, orders } = withAgents();
-    const main = accountOf(1, orders.provider, { name: 'main', default: true });
+    const main = accountOf(1, 'openai', { name: 'main', default: true });
     server.areas.llm.accounts.push(main);
-    server.actors[0] = { ...(server.actors[0] as Actor), account: main.id };
+    server.actors[0] = { ...(server.actors[0] as Actor), accounts: { openai: main.id } };
     open(`/agents/${orders.id}/actors`, server);
     await screen.findByText('eu-desk');
     const row = screen.getByText('eu-desk').closest('tr') as HTMLElement;
@@ -210,8 +209,8 @@ describe('an agent’s Actors', () => {
     const server = signedIn();
     const worker = area(server).agent('worker', 3, [definitionOf({ features: ['machine'] })]);
     server.areas.llm.accounts.push(
-      accountOf(1, worker.provider, { name: 'main', default: true }),
-      accountOf(2, worker.provider, { name: 'team' }),
+      accountOf(1, 'openai', { name: 'main', default: true }),
+      accountOf(2, 'openai', { name: 'team' }),
       accountOf(3, 'not-its-provider', { name: 'other' }),
     );
     server.machines.push(machineOf('box', { agents: '*', online: true }));
@@ -219,7 +218,8 @@ describe('an agent’s Actors', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'New actor' }));
     const form = dialog();
     fireEvent.change(within(form).getByLabelText('Name'), { target: { value: 'night-shift' } });
-    fireEvent.click(await within(form).findByRole('button', { name: /Account/ }));
+    await within(form).findByText('Default: main');
+    fireEvent.click(within(form).getByRole('button', { name: /Account/ }));
     expect(screen.getByRole('menuitemradio', { name: 'Default: main' })).toBeTruthy();
     expect(screen.queryByRole('menuitemradio', { name: 'other' })).toBeNull();
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'team' }));
@@ -235,7 +235,9 @@ describe('an agent’s Actors', () => {
     );
     expect(created?.body).toEqual({
       name: 'night-shift',
-      account: accountOf(2, worker.provider).id,
+      provider: 'openai',
+      modelId: 'openai-model',
+      accounts: { openai: accountOf(2, 'openai').id },
       reasoning: 'medium',
       machine: { id: machineOf('box').id, cwd: '~/work' },
     });
@@ -243,7 +245,7 @@ describe('an agent’s Actors', () => {
 
   it('leaves the account to the provider’s default when none is chosen', async () => {
     const { server, orders } = withAgents();
-    server.areas.llm.accounts.push(accountOf(1, orders.provider, { name: 'main', default: true }));
+    server.areas.llm.accounts.push(accountOf(1, 'openai', { name: 'main', default: true }));
     open(`/agents/${orders.id}/actors`, server);
     fireEvent.click(await screen.findByRole('button', { name: 'New actor' }));
     expect(await within(dialog()).findByText('Default: main')).toBeTruthy();
@@ -253,7 +255,7 @@ describe('an agent’s Actors', () => {
         server.calls.find(
           (call) => call.method === 'POST' && call.path === `/v1/agents/${orders.id}/actors`,
         )?.body,
-      ).toEqual({ reasoning: 'medium' }),
+      ).toEqual({ provider: 'openai', modelId: 'openai-model', reasoning: 'medium' }),
     );
   });
 
@@ -480,8 +482,8 @@ describe('an agent’s Settings', () => {
     const main = screen.getByRole('main');
     expect(within(main).getByText(orders.id)).toBeTruthy();
     expect(within(main).getByText('orders')).toBeTruthy();
-    expect(within(main).getByText(orders.provider)).toBeTruthy();
-    // An agent is of a provider, not of an account: its actors have those.
+    expect(await within(main).findByText('openai')).toBeTruthy();
+    // An agent is of providers, not of an account: its actors have those.
     expect(within(main).queryByText('Account')).toBeNull();
   });
 
@@ -516,7 +518,7 @@ describe('an actor’s page', () => {
     const actor = idOf('act', 1);
     server.areas.llm.accounts.push({
       id: `acc_${'0'.repeat(25)}1` as never,
-      provider: orders.provider,
+      provider: 'openai',
       name: 'main',
       credential: 'api_key',
       default: true,
@@ -525,7 +527,10 @@ describe('an actor’s page', () => {
       createdBy: { type: 'user', id: 'usr_1' as never },
       createdAt: 1_795_305_600_000,
     });
-    server.actors[0] = { ...(server.actors[0] as Actor), account: `acc_${'0'.repeat(25)}1` };
+    server.actors[0] = {
+      ...(server.actors[0] as Actor),
+      accounts: { openai: `acc_${'0'.repeat(25)}1` as never },
+    };
     // It and the actors under it, as the engine adds them up; and it alone, by kind of call.
     area(server).spent(actor, 1.5);
     server.areas.llm.usageIs(() => ({
@@ -554,6 +559,79 @@ describe('an actor’s page', () => {
     // The breadcrumbs name its agent, that agent's Actors, and it by its ID.
     const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
     await waitFor(() => expect(crumbs.textContent).toBe(`Agents/orders/Actors/${actor}`));
+  });
+
+  it('switches the actor’s account directly from the Overview sidebar', async () => {
+    const { server, orders } = withAgents();
+    const actor = idOf('act', 1);
+    const main = {
+      id: `acc_${'0'.repeat(25)}1` as never,
+      provider: 'openai',
+      name: 'main',
+      credential: 'api_key' as const,
+      default: true,
+      owner: null,
+      actors: 1,
+      createdBy: { type: 'user' as const, id: 'usr_1' as never },
+      createdAt: 1_795_305_600_000,
+    };
+    const backup = {
+      ...main,
+      id: `acc_${'0'.repeat(25)}2` as never,
+      name: 'backup',
+      default: false,
+    };
+    server.areas.llm.accounts.push(main, backup);
+    server.actors[0] = {
+      ...(server.actors[0] as Actor),
+      accounts: { openai: main.id },
+    };
+    open(`/agents/${orders.id}/actors/${actor}`, server);
+    const side = await screen.findByRole('complementary', { name: 'About the actor' });
+    fireEvent.click(await within(side).findByRole('button', { name: /Account: main/ }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'backup' }));
+    await waitFor(() =>
+      expect(
+        server.calls.find((call) => call.method === 'PATCH' && call.path === `/v1/actors/${actor}`)
+          ?.body,
+      ).toEqual({ accounts: { openai: backup.id } }),
+    );
+  });
+
+  it('changes provider, model, and reasoning from the Overview sidebar when idle', async () => {
+    const server = signedIn();
+    const multi = area(server).agent('multi', 4, [
+      definitionOf({ providers: ['openai', 'anthropic'] }),
+    ]);
+    const idleActor = actorFor(multi, 9, {
+      status: 'idle',
+      provider: 'openai',
+      modelId: 'gpt-6.2-sol',
+    });
+    server.actors.push(idleActor);
+    open(`/agents/${multi.id}/actors/${idleActor.id}`, server);
+    const side = await screen.findByRole('complementary', { name: 'About the actor' });
+    fireEvent.click(await within(side).findByRole('button', { name: 'Change model' }));
+    const form = dialog();
+    // Wait for the deployment's declared providers to load into the dialog.
+    await waitFor(() =>
+      expect(
+        server.calls.some((call) => call.method === 'GET' && call.path.includes('/deployments/')),
+      ).toBe(true),
+    );
+    fireEvent.click(within(form).getByRole('button', { name: /Provider: openai/ }));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'anthropic' }));
+    fireEvent.change(within(form).getByLabelText('Model'), {
+      target: { value: 'claude-opus-5-5' },
+    });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(
+        server.calls.find(
+          (call) => call.method === 'PATCH' && call.path === `/v1/actors/${idleActor.id}`,
+        )?.body,
+      ).toEqual({ provider: 'anthropic', modelId: 'claude-opus-5-5' }),
+    );
   });
 
   it('breaks down its calls under Cost, and lists each, opened to what the model sent back', async () => {

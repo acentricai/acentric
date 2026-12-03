@@ -14,6 +14,7 @@ import { ModelFailure } from '@acentric/ai';
 import type { ModelAnswer, ModelStep } from '@acentric/ai';
 import { contentPartSchema } from '@acentric/protocol';
 import type {
+  AccountId,
   Actor,
   ActorId,
   AgentDefinition,
@@ -26,6 +27,7 @@ import type {
   Json,
   Message,
   Name,
+  ProviderId,
   Reasoning,
   ToolResultMessage,
 } from '@acentric/protocol';
@@ -35,12 +37,16 @@ import { UnknownBlob } from './blobs.ts';
 import {
   MAX_COMPACTION_TRIES,
   NoSummary,
+  estimateTokens,
   planAll,
+  planChunkedSummary,
   planOlder,
   planSummary,
   tokensOf,
 } from './compaction.ts';
 import type { Entry, Plan, Reader } from './compaction.ts';
+import { projectConversation } from './project.ts';
+import type { ProjectionHost, TargetCapabilities } from './project.ts';
 import { asSent } from './sent.ts';
 import { NOTICE } from './tasks.ts';
 import type { EngineTool, Tasks } from './tasks.ts';
@@ -54,7 +60,9 @@ import {
   CompactionFailed,
   Conflict,
   InvalidConfiguration,
+  InvalidProvider,
   Unavailable,
+  UnsupportedFeature,
 } from './errors.ts';
 import { contextOf as callContextOf, issuesText } from './executor.ts';
 import { makeInstructions, makesInstructions } from './instructions.ts';
@@ -69,6 +77,7 @@ import type { ActorPatch, ActorRecord, Change, OwedCall, StoredCompaction, Turn 
 import type { Store } from './store.ts';
 import { offered } from './own-tool.ts';
 import type { OwnTool } from './own-tool.ts';
+import { effectiveProviderOptions } from './providers.ts';
 
 /** The time, in milliseconds. */
 export type Clock = () => number;
@@ -127,10 +136,34 @@ export type Host = {
    * engine's own tools the actor is offered and the instructions as they are sent.
    */
   fingerprint(
+    actor: Actor,
     definition: AgentDefinition,
     own: readonly EngineTool[],
     instructions: string,
   ): string;
+  /** What is wrong with running `actor` on `definition` (for its provider), or undefined when it fits. */
+  providerRuleUnmet(
+    actor: Actor,
+    definition: AgentDefinition,
+    version?: number,
+  ):
+    | { readonly kind: 'disallowed' | 'unsupported' | 'invalid_options'; readonly reason: string }
+    | undefined;
+  /** Resolves an accounts patch for `actor` (validating accounts and filling default if cleared). */
+  resolveAccounts(
+    actor: Actor,
+    changes: { readonly [provider: string]: AccountId | null },
+  ): Promise<{
+    readonly accounts: { [provider: string]: AccountId };
+    readonly activeChanged: boolean;
+    readonly bumpReasoning: boolean;
+  }>;
+  /** Clears any provider-side session logs and drops any live process for `previousProvider`. */
+  clearSession(actor: ActorId, previousProvider: ProviderId): Promise<void>;
+  /** Media capabilities of `actor`'s current provider and model. */
+  capabilities(actor: Actor): TargetCapabilities;
+  /** Cross-provider read/encode/withoutReasoning helpers for projecting history. */
+  readonly projection: ProjectionHost;
   /** Whether the reasoning of the actor's model is tied to what came before it. */
   bindsReasoning(actor: Actor, definition: AgentDefinition): boolean;
   /**
@@ -149,17 +182,13 @@ export type Host = {
   };
   /** The one line that follows a compaction: the actor's tasks that run, and its subagents. */
   stillGoingOn(actor: ActorId): Promise<string>;
-  /** An answer of the definition's provider, without its reasoning. */
-  withoutReasoning(definition: AgentDefinition, message: AssistantMessage): AssistantMessage;
+  /** An answer of the actor's provider, without its reasoning. */
+  withoutReasoning(actor: Actor, message: AssistantMessage): AssistantMessage;
   /**
-   * The message that changes the reasoning level of the definition's provider from where it
+   * The message that changes the reasoning level of the actor's provider from where it
    * is in a conversation, or undefined for a provider that takes a level only with a call.
    */
-  reasoningChange(
-    definition: AgentDefinition,
-    model: string,
-    reasoning: Reasoning,
-  ): Message | undefined;
+  reasoningChange(actor: Actor, model: string, reasoning: Reasoning): Message | undefined;
   /** Whether the engine is shutting down: nothing new is begun. */
   closing(): boolean;
   report(error: unknown): void;
@@ -236,8 +265,10 @@ type Command = {
 /** What of an actor a person changes. */
 export type ActorUpdate = {
   readonly name?: Name | null;
+  readonly provider?: ProviderId;
   readonly modelId?: string;
   readonly reasoning?: Reasoning;
+  readonly accounts?: { readonly [provider: string]: AccountId | null };
   readonly configuration?: Json;
   /** A number pins it to that version of its agent. `active` has it follow the active one. */
   readonly version?: number | 'active';
@@ -302,15 +333,22 @@ export class ActorDriver {
       }[]
     | null = null;
   /**
-   * The newest compaction: what the model is sent in place of the older part. Null for a
-   * conversation that was never compacted. Read from the store with the conversation.
+   * The actor's compactions, newest first. Read from the store with the conversation so a
+   * provider or account switch can fall back past an unreadable provider compaction.
    */
-  #compaction: StoredCompaction | null = null;
+  #compactions: StoredCompaction[] | null = null;
   /**
-   * The conversation as the model is sent it: what the newest compaction left, then the
-   * messages from where it is kept, without their reasoning from before `from`.
+   * The conversation as the model is sent it: projected for the actor's current provider,
+   * account and model, without reasoning from before `from`.
    */
-  #view: { readonly from: number; readonly entries: Entry[] } | null = null;
+  #view: {
+    readonly from: number;
+    readonly provider: ProviderId;
+    readonly account: AccountId | null;
+    readonly modelId: string;
+    readonly mixed: boolean;
+    readonly entries: Entry[];
+  } | null = null;
   /** The call that is owed was refused as too large, and the conversation was compacted for it. */
   #justCompacted = false;
   /** When the turn going on began, in this process. */
@@ -327,11 +365,17 @@ export class ActorDriver {
   /** What stops the call or the wait the driver is in. */
   #abort: AbortController | null = null;
   #inTimer = false;
+  /** An active-account switch woke the retry backoff timer: try again immediately. */
+  #wakeRetry = false;
   #held = false;
   #commands: Command[] = [];
   #applying: Promise<unknown> = Promise.resolve();
   /** The names of its variables, when they were changed while this driver had it. */
   #envNames: string[] | undefined;
+  /** Its accounts map, when changed live while this driver had it. */
+  #liveAccounts: { readonly [provider: string]: AccountId } | undefined;
+  /** Minimum `reasoningFrom` enforced by a live account switch. */
+  #minReasoningFrom = 1;
 
   constructor(host: Host, record: ActorRecord, mail: Input[]) {
     this.#host = host;
@@ -445,15 +489,49 @@ export class ActorDriver {
    */
   envNamed(names: readonly string[]): Actor {
     this.#envNames = [...names];
-    this.record = this.#withEnv(this.record);
+    this.record = this.#withLive(this.record);
     return this.record.actor;
   }
 
-  /** A record with the names of its variables as they were last changed here. */
-  #withEnv(record: ActorRecord): ActorRecord {
-    const { machine } = record.actor;
-    if (this.#envNames === undefined || machine === null) return record;
-    return { ...record, actor: { ...record.actor, machine: { ...machine, env: this.#envNames } } };
+  /**
+   * The actor's accounts were changed live, in the store: these are its accounts from now on.
+   * When its own provider's account changed while waiting in a retry backoff timer, the timer
+   * wakes immediately so the next try runs on the new account.
+   */
+  accountsSet(
+    accounts: { readonly [provider: string]: AccountId },
+    bumpReasoning: boolean,
+    activeChanged: boolean,
+  ): Actor {
+    this.#liveAccounts = { ...accounts };
+    if (bumpReasoning) {
+      this.#minReasoningFrom = Math.max(
+        this.#minReasoningFrom,
+        this.record.reasoningFrom,
+        this.record.nextSeq,
+      );
+    }
+    if (activeChanged || bumpReasoning) this.#view = null;
+    this.record = this.#withLive(this.record);
+    if (activeChanged && this.#inTimer) {
+      this.#wakeRetry = true;
+      this.#abort?.abort();
+    }
+    return this.record.actor;
+  }
+
+  /** A record with any live out-of-band updates (env names, accounts, reasoningFrom) applied. */
+  #withLive(record: ActorRecord): ActorRecord {
+    let actor = record.actor;
+    if (this.#envNames !== undefined && actor.machine !== null) {
+      actor = { ...actor, machine: { ...actor.machine, env: this.#envNames } };
+    }
+    if (this.#liveAccounts !== undefined) {
+      actor = { ...actor, accounts: { ...this.#liveAccounts } };
+    }
+    const reasoningFrom = Math.max(record.reasoningFrom, this.#minReasoningFrom);
+    if (actor === record.actor && reasoningFrom === record.reasoningFrom) return record;
+    return { ...record, actor, reasoningFrom };
   }
 
   /**
@@ -465,9 +543,19 @@ export class ActorDriver {
     if (actor.status === 'archived') return Promise.reject(new ActorArchived(actor.id));
     if (turn.phase !== 'idle') return Promise.reject(new ActorBusy(actor.id));
     const update = async () => {
-      const set = await this.#changed(changes);
-      const said = await this.#levelChange(set);
-      await this.#apply({ type: 'update', set: { ...set, ...said?.set }, ...said?.event });
+      const previousProvider = this.record.actor.provider;
+      const { set, withoutReasoning, resetSent, switchedProvider } = await this.#changed(changes);
+      const said = switchedProvider ? undefined : await this.#levelChange(set);
+      await this.#apply({
+        type: 'update',
+        set: { ...set, ...said?.set },
+        ...said?.event,
+        ...(resetSent ? { resetSent: true } : withoutReasoning ? { withoutReasoning: true } : {}),
+      });
+      if (switchedProvider) {
+        this.#view = null;
+        await this.#host.clearSession(actor.id, previousProvider);
+      }
     };
     return this.#command('update', update, true);
   }
@@ -536,7 +624,11 @@ export class ActorDriver {
    * by that deployment's schema, or `given` is when a person gives another. A deployment that
    * takes no configuration drops the one the actor has, and refuses one a person gives.
    */
-  async #fit(deployment: DeploymentRef, given?: Json): Promise<Fit> {
+  async #fit(
+    deployment: DeploymentRef,
+    given?: Json,
+    provider: ProviderId = this.record.actor.provider,
+  ): Promise<Fit> {
     const { actor, configurationGiven } = this.record;
     const refused = (reason: string, issues?: Parameters<typeof issuesText>[0]): Fit => ({
       ok: false,
@@ -558,6 +650,20 @@ export class ActorDriver {
     if (unmet !== undefined) {
       return { ok: false, passing: false, reason: unmet, error: new Conflict(unmet) };
     }
+    const providerUnmet = this.#host.providerRuleUnmet(
+      { ...actor, provider },
+      definition,
+      deployment.version,
+    );
+    if (providerUnmet !== undefined) {
+      const error =
+        provider !== actor.provider
+          ? providerUnmet.kind === 'unsupported'
+            ? new UnsupportedFeature(providerUnmet.reason)
+            : new InvalidProvider(providerUnmet.reason)
+          : new Conflict(providerUnmet.reason);
+      return { ok: false, passing: false, reason: providerUnmet.reason, error };
+    }
     if (definition.configuration === null && given === undefined) {
       return { ok: true, configuration: null, given: null };
     }
@@ -566,7 +672,7 @@ export class ActorDriver {
       deployment.id,
       'configuration.validate',
       from,
-      { ...callContextOf(actor), configuration: null },
+      { ...callContextOf({ ...actor, provider }), configuration: null },
       new AbortController().signal,
     );
     if (checked.ok) return { ok: true, configuration: checked.value, given: from };
@@ -615,6 +721,7 @@ export class ActorDriver {
   async #instructionsOn(
     deployment: DeploymentRef,
     configuration: Json | null,
+    override?: Pick<Actor, 'provider' | 'modelId' | 'reasoning'>,
   ): Promise<Pick<ActorPatch, 'instructions'>> {
     const { actor, instructions } = this.record;
     let definition: AgentDefinition;
@@ -626,7 +733,7 @@ export class ActorDriver {
     }
     if (!makesInstructions(definition)) return { instructions: null };
     const made = await makeInstructions((...args) => this.#host.call(...args), deployment.id, {
-      ...callContextOf(actor),
+      ...callContextOf(override === undefined ? actor : { ...actor, ...override }),
       configuration,
     });
     if (made.ok) return { instructions: made.instructions };
@@ -664,21 +771,34 @@ export class ActorDriver {
     const { actor, reasoningSent, sent } = this.record;
     const level = set.reasoning;
     if (level === undefined || level === actor.reasoning || sent === null) return undefined;
-    const deployment = set.deployment ?? actor.deployment;
-    const definition = await this.#host.definition(deployment.id);
     const model = set.modelId ?? actor.modelId;
-    const message = this.#host.reasoningChange(definition, model, level);
+    const message = this.#host.reasoningChange(actor, model, level);
     if (message === undefined) return undefined;
+    // Tag provider-owned system messages so a later provider switch knows which provider wrote them.
+    const tagged: Message =
+      message.role === 'system'
+        ? { ...message, metadata: { ...message.metadata, provider: actor.provider } }
+        : message;
     return {
       set: { reasoningSent: reasoningSent ?? actor.reasoning },
-      event: { append: [message] },
+      event: { append: [tagged] },
     };
   }
 
   /** What a person's changes come to, or a throw that says why they are refused. */
-  async #changed(changes: ActorUpdate): Promise<ActorPatch> {
+  async #changed(changes: ActorUpdate): Promise<{
+    readonly set: ActorPatch;
+    readonly withoutReasoning: boolean;
+    readonly resetSent: boolean;
+    readonly switchedProvider: boolean;
+  }> {
     const { actor } = this.record;
     const { version } = changes;
+    const nextProvider = changes.provider ?? actor.provider;
+    const switchedProvider = nextProvider !== actor.provider;
+    if (switchedProvider && changes.modelId === undefined) {
+      throw new InvalidProvider('Changing an actor’s provider requires modelId');
+    }
     let target = actor.deployment;
     if (version !== undefined) {
       const found =
@@ -691,25 +811,60 @@ export class ActorDriver {
       target = found;
     }
     const moves = target.id !== actor.deployment.id;
+    const nextModel = changes.modelId ?? actor.modelId;
+    const nextReasoning = changes.reasoning ?? actor.reasoning;
     let fitted: ActorPatch = {};
     if (moves || changes.configuration !== undefined) {
-      const fit = await this.#fit(target, changes.configuration);
+      const fit = await this.#fit(target, changes.configuration, nextProvider);
       if (!fit.ok) throw fit.error;
       fitted = {
         configuration: fit.configuration,
         configurationGiven: fit.given,
-        // Its instructions change with the version of its agent, and with nothing else.
         ...(moves
-          ? { deployment: target, ...(await this.#instructionsOn(target, fit.configuration)) }
+          ? {
+              deployment: target,
+              ...(await this.#instructionsOn(target, fit.configuration, {
+                provider: nextProvider,
+                modelId: nextModel,
+                reasoning: nextReasoning,
+              })),
+            }
           : {}),
       };
+    } else if (switchedProvider) {
+      const targetDef = await this.#host.definition(target.id);
+      const unmet = this.#host.providerRuleUnmet({ ...actor, provider: nextProvider }, targetDef);
+      if (unmet !== undefined) {
+        throw unmet.kind === 'unsupported'
+          ? new UnsupportedFeature(unmet.reason)
+          : new InvalidProvider(unmet.reason);
+      }
+      fitted = await this.#instructionsOn(target, actor.configuration, {
+        provider: nextProvider,
+        modelId: nextModel,
+        reasoning: nextReasoning,
+      });
     }
+    const resolvedAccounts =
+      switchedProvider || changes.accounts !== undefined
+        ? await this.#host.resolveAccounts(
+            { ...actor, provider: nextProvider, modelId: nextModel },
+            changes.accounts ?? {},
+          )
+        : undefined;
     return {
-      ...(changes.name === undefined ? {} : { name: changes.name }),
-      ...(changes.modelId === undefined ? {} : { modelId: changes.modelId }),
-      ...(changes.reasoning === undefined ? {} : { reasoning: changes.reasoning }),
-      ...fitted,
-      ...(version === undefined ? {} : { pinned: version !== 'active', behind: null }),
+      set: {
+        ...(changes.name === undefined ? {} : { name: changes.name }),
+        ...(switchedProvider ? { provider: nextProvider, reasoningSent: null } : {}),
+        ...(changes.modelId === undefined ? {} : { modelId: changes.modelId }),
+        ...(changes.reasoning === undefined ? {} : { reasoning: changes.reasoning }),
+        ...(resolvedAccounts === undefined ? {} : { accounts: resolvedAccounts.accounts }),
+        ...fitted,
+        ...(version === undefined ? {} : { pinned: version !== 'active', behind: null }),
+      },
+      withoutReasoning: resolvedAccounts?.bumpReasoning === true,
+      resetSent: switchedProvider,
+      switchedProvider,
     };
   }
 
@@ -809,6 +964,13 @@ export class ActorDriver {
           await timer(wait, controller.signal);
           this.#inTimer = false;
         }
+        if (this.#wakeRetry) {
+          this.#wakeRetry = false;
+          if (!this.#interrupt && !this.#host.closing()) {
+            await this.#apply({ type: 'retry_now' });
+          }
+          return;
+        }
         if (controller.signal.aborted) return;
       }
 
@@ -824,7 +986,7 @@ export class ActorDriver {
       };
       try {
         if (!(await this.#compactWhenDue(controller.signal))) return;
-        const { step, access, sent, provider } = await this.#step();
+        const { step, access, sent, provider, definition } = await this.#step();
         // The model is sent the bytes of what the conversation only names.
         const messages = await this.#host.blobs.withBytes(step.messages);
         called = { account: access.account, provider, at: clock() };
@@ -834,7 +996,17 @@ export class ActorDriver {
         );
         if (answer === ABORTED) return;
         this.#justCompacted = false;
-        event = { type: 'answered', answer, sent, ...call() };
+        // If the actor's active account changed while this call was in flight, exclude this
+        // answer's reasoning from future calls to the new account.
+        const nowActor = this.record.actor;
+        const switchedDuringCall =
+          access.account !== null &&
+          nowActor.accounts[nowActor.provider] !== access.account &&
+          this.#host.bindsReasoning(nowActor, definition);
+        const effectiveSent = switchedDuringCall
+          ? { ...sent, reasoningFrom: Math.max(sent.reasoningFrom, this.record.nextSeq + 1) }
+          : sent;
+        event = { type: 'answered', answer, sent: effectiveSent, ...call() };
       } catch (error) {
         if (controller.signal.aborted) return;
         // Too large for the model: the conversation is compacted, and the call made again.
@@ -1098,32 +1270,14 @@ export class ActorDriver {
       ...this.#host.ownTools(actor, definition).map((one) => offered(one, actor, definition)),
     ];
     const instructions = this.#host.instructions(actor, definition, own, this.record.instructions);
-    const fingerprint = this.#host.fingerprint(definition, own, instructions);
+    const fingerprint = this.#host.fingerprint(actor, definition, own, instructions);
     const changed = this.record.sent !== null && this.record.sent !== fingerprint;
     const from =
       changed && this.#host.bindsReasoning(actor, definition) ? nextSeq : this.record.reasoningFrom;
 
     await this.#read();
-    const compaction = this.#compaction;
-    if (this.#view?.from !== from) {
-      const kept = (this.#conversation ?? []).filter(
-        ({ seq }) => compaction === null || seq >= compaction.keepFromSeq,
-      );
-      this.#view = {
-        from,
-        entries: [
-          // What a compaction left is sent as it was written.
-          ...(compaction?.replacement ?? []).map((message): Entry => ({ message })),
-          ...kept.map(({ seq, message }): Entry => ({
-            seq,
-            message:
-              seq < from && message.role === 'assistant'
-                ? this.#host.withoutReasoning(definition, message)
-                : asSent(message),
-          })),
-        ],
-      };
-    }
+    const view = this.#ensureView(from);
+    const providerOptions = effectiveProviderOptions(definition, actor.provider);
     const step: ModelStep = {
       model: actor.modelId,
       // Where its level was changed in its conversation, the call's own stays what it was.
@@ -1138,21 +1292,57 @@ export class ActorDriver {
         })),
         ...own,
       ],
-      messages: this.#view.entries.map((entry) => entry.message),
+      messages: view.entries.map((entry) => entry.message),
       // The same at every call of this actor's: a provider finds what it has read of the
       // conversation by it.
       session: actor.id,
-      ...(definition.providerOptions === undefined ? {} : { options: definition.providerOptions }),
+      ...(providerOptions === undefined ? {} : { options: providerOptions }),
       ...this.#compactAt(actor, definition),
     };
     return {
       step,
       access: await this.#host.access(actor, definition),
       sent: { fingerprint, reasoningFrom: from },
-      provider: definition.provider,
+      provider: actor.provider,
       definition,
-      entries: [...this.#view.entries],
+      entries: [...view.entries],
     };
+  }
+
+  /** Builds or reuses the projected conversation view for the actor's current provider/account/model. */
+  #ensureView(from: number) {
+    const { actor } = this.record;
+    const account = actor.accounts[actor.provider] ?? null;
+    if (
+      this.#view !== null &&
+      this.#view.from === from &&
+      this.#view.provider === actor.provider &&
+      this.#view.account === account &&
+      this.#view.modelId === actor.modelId
+    ) {
+      return this.#view;
+    }
+    const projected = projectConversation({
+      target: {
+        provider: actor.provider,
+        account,
+        modelId: actor.modelId,
+        capabilities: this.#host.capabilities(actor),
+      },
+      compactions: this.#compactions ?? [],
+      conversation: this.#conversation ?? [],
+      reasoningFrom: from,
+      host: this.#host.projection,
+    });
+    this.#view = {
+      from,
+      provider: actor.provider,
+      account,
+      modelId: actor.modelId,
+      mixed: projected.mixed,
+      entries: projected.entries,
+    };
+    return this.#view;
   }
 
   /** Where a provider that compacts inside compacts: at the actor's threshold. */
@@ -1161,12 +1351,12 @@ export class ActorDriver {
     return how.compacts === 'inside' ? { compactAt: how.threshold } : {};
   }
 
-  /** Reads the conversation, and its newest compaction, from the store, the first time they are needed. */
+  /** Reads the conversation, and its compactions, from the store, the first time they are needed. */
   async #read(): Promise<void> {
     if (this.#conversation !== null) return;
     const { store } = this.#host;
     const entries = await store.conversation(this.id);
-    this.#compaction = (await store.latestCompaction(this.id)) ?? null;
+    this.#compactions = await store.listCompactions(this.id);
     this.#conversation = entries
       .filter((entry) => entry.leftOut !== true)
       .map(({ seq, message, completion }) => ({
@@ -1179,15 +1369,21 @@ export class ActorDriver {
 
   /**
    * How large the conversation is, in tokens: what the last call of the model took in and
-   * gave out, as its provider counted it. 0 when the model has not answered since the last
-   * compaction, so that there is nothing new to measure.
+   * gave out, as its provider counted it. When the view was projected across providers or fell
+   * back past an unreadable compaction, also accounts for the estimated size of the projected
+   * view so threshold compaction triggers reliably after a switch.
    */
   #size(): number {
-    const since = this.#compaction?.atSeq ?? 0;
+    const latest = this.#compactions?.[0];
+    const since = latest?.atSeq ?? 0;
     const last = (this.#conversation ?? []).findLast(
       (entry) => entry.message.role === 'assistant' && entry.seq >= since,
     );
-    return last?.tokens ?? 0;
+    const reported = last?.tokens ?? 0;
+    const view = this.#ensureView(this.record.reasoningFrom);
+    if (!view.mixed) return reported;
+    const estimated = view.entries.reduce((sum, entry) => sum + estimateTokens(entry.message), 0);
+    return Math.max(reported, estimated);
   }
 
   /**
@@ -1284,10 +1480,63 @@ export class ActorDriver {
     if (how.compacts === 'inside') return undefined;
     const { nextSeq } = this.record;
     // Nothing was said since the last one, but the line it left: there is nothing new to compact.
-    if (this.#compaction?.atSeq === nextSeq - 1) return undefined;
+    if (this.#compactions?.[0]?.atSeq === nextSeq - 1) return undefined;
     const tokensBefore = this.#size();
-    const written = (maxChars?: number): Plan | undefined =>
-      planSummary(entries, how.reserve, nextSeq, how.reader, maxChars);
+    let maxChars = Math.max(1000, (how.window - how.reserve) * 3);
+
+    // If the projected history exceeds the model's entire window (e.g. after falling back past
+    // an unreadable opaque compaction), fold it iteratively in window-sized chunks so early
+    // context is summarized rather than truncated.
+    const estimated = entries.reduce((sum, entry) => sum + estimateTokens(entry.message), 0);
+    const chunked =
+      estimated > how.window
+        ? planChunkedSummary(entries, how.reserve, nextSeq, how.reader, maxChars)
+        : undefined;
+    if (chunked !== undefined) {
+      let rolling = chunked.previous;
+      for (const chunk of chunked.chunks) {
+        const prompt = chunked.prompt(chunk, rolling);
+        const answer = await this.#ask(
+          {
+            model: step.model,
+            reasoning: step.reasoning,
+            instructions: chunked.instructions,
+            tools: [],
+            messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
+          },
+          access,
+          provider,
+          signal,
+        );
+        if (answer.stopReason !== 'stop') {
+          throw new NoSummary(`The summarizer did not finish a chunk (${answer.stopReason})`);
+        }
+        const text = how.reader.read(answer.message).text.trim();
+        if (text === '') throw new NoSummary('The summarizer answered a chunk with no text');
+        rolling = text;
+      }
+      if (signal.aborted) throw new Error('The compaction was given up');
+      const finished = chunked.finish(rolling ?? '');
+      const line = await this.#host.stillGoingOn(actor.id);
+      await this.#apply({
+        type: 'compacted',
+        compaction: {
+          kind: 'summary',
+          keepFromSeq: finished.keepFromSeq,
+          replacement: finished.replacement,
+          tokensBefore,
+          reason,
+          provider,
+          account: access.account,
+        },
+        line: { role: 'system', content: [{ type: 'text', text: line }] },
+        ...(this.#host.bindsReasoning(actor, definition) ? { withoutReasoning: true } : {}),
+      });
+      return this.#compactions?.[0];
+    }
+
+    const written = (chars?: number): Plan | undefined =>
+      planSummary(entries, how.reserve, nextSeq, how.reader, chars);
     let plan: Plan | undefined =
       how.compacts === 'older'
         ? planOlder(entries, how.reserve, nextSeq, how.reader)
@@ -1300,7 +1549,6 @@ export class ActorDriver {
 
     let made: ReturnType<Plan['finish']> | undefined;
     // What the summarizer is shown is halved each time it is refused as too long.
-    let maxChars = (how.window - how.reserve) * 3;
     for (let tries = 1; made === undefined; tries += 1) {
       const asked: ModelStep =
         plan.ask.by === 'provider'
@@ -1340,6 +1588,8 @@ export class ActorDriver {
         replacement: made.replacement,
         tokensBefore,
         reason,
+        provider,
+        account: access.account,
       },
       line: { role: 'system', content: [{ type: 'text', text: line }] },
       // After a summary its provider did not write, a provider refuses the reasoning of the
@@ -1348,7 +1598,7 @@ export class ActorDriver {
         ? { withoutReasoning: true }
         : {}),
     });
-    return this.#compaction ?? undefined;
+    return this.#compactions?.[0];
   }
 
   /**
@@ -1397,8 +1647,9 @@ export class ActorDriver {
       const taken = new Set(change.deliver);
       this.mail = this.mail.filter((input) => !taken.has(input.id));
     }
-    // A step that was being stored while the actor's variables were changed read the old names.
-    this.record = this.#withEnv(applyChange(before, change, this.mail.length));
+    if (change.set?.accounts !== undefined) this.#liveAccounts = { ...change.set.accounts };
+    // A step that was being stored while env or accounts were changed read the old values.
+    this.record = this.#withLive(applyChange(before, change, this.mail.length));
     if (this.#conversation !== null) {
       if (change.leaveOutFrom === null) {
         for (const { seq, message, leftOut, completion } of change.append) {
@@ -1408,12 +1659,14 @@ export class ActorDriver {
             message,
             ...(completion?.usage === undefined ? {} : { tokens: tokensOf(completion.usage) }),
           });
-          // What is new is from after the place reasoning is sent from: it is sent whole.
-          this.#view?.entries.push({ seq, message: asSent(message) });
+          if (this.#view !== null) {
+            if (this.#view.mixed) this.#view = null;
+            else this.#view.entries.push({ seq, message: asSent(message) });
+          }
         }
         if (change.compaction !== undefined) {
           // The model is sent another conversation from here on: it is put together again.
-          this.#compaction = change.compaction;
+          this.#compactions = [change.compaction, ...(this.#compactions ?? [])];
           this.#view = null;
         }
       } else {

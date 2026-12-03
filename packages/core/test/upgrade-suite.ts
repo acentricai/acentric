@@ -45,7 +45,6 @@ export function upgradeSuite(name: string, open: () => Promise<Store>): void {
         const agent = await one.agent();
         expect(agent).toMatchObject({
           name: AGENT,
-          provider: 'fake',
           activeDeployment: { version: 1 },
           latestDeployment: { version: 1 },
         });
@@ -125,9 +124,9 @@ export function upgradeSuite(name: string, open: () => Promise<Store>): void {
         expect((await one.it.findAgent(AGENT))?.activeDeployment.version).toBe(3);
       });
 
-      it('is refused, with nothing kept, when the code is of another provider than the agent', async () => {
-        const one = w.engine([], {
-          versions: { 'orders@2': { definition: { provider: 'other' } } },
+      it('can change declared providers across deployments, and actors on a removed provider stay behind', async () => {
+        const one = w.engine([says('First.'), says('Second.')], {
+          versions: { 'orders@2': { definition: { providers: ['other'] } } },
           options: {
             providers: new Providers([
               fakeProvider({ run: async () => says('Hello.') }),
@@ -135,17 +134,24 @@ export function upgradeSuite(name: string, open: () => Promise<Store>): void {
             ]),
           },
         });
-        const agent = await one.agent();
-        const refused = one.deploy('orders@2');
-        await expect(refused).rejects.toMatchObject({ code: 'invalid_agent' });
-        await expect(refused).rejects.toThrow(/does not change/);
-        expect(await one.it.findAgent(AGENT)).toEqual(agent);
-        expect(await store.findDeployment(agent.id, 2)).toBeUndefined();
+        const actor = await one.createActor();
+        const deployed = await one.deploy('orders@2');
+        expect(deployed.created).toBe(true);
+        expect(deployed.deployment.definition.providers).toEqual(['other']);
+
+        await one.say(actor.id, 'Still here.');
+        await one.it.settled(actor.id);
+        const after = await one.it.getActor(actor.id);
+        expect(after.deployment.version).toBe(1);
+        expect(after.behind).toMatchObject({
+          deployment: { version: 2 },
+          reason: expect.stringMatching(/fake.*not allowed.*other/) as string,
+        });
       });
 
-      it('is refused when the agent uses what the engine has not: a provider, or a feature', async () => {
+      it('refuses unknown features at deploy time, and unavailable providers when creating an actor', async () => {
         const versions = {
-          'elsewhere@1': { definition: { provider: 'elsewhere' } },
+          'elsewhere@1': { definition: { providers: ['elsewhere'] } },
           // A feature of some later framework, which no engine of today has.
           'machines@1': { definition: { features: ['machine', 'telepathy'] } },
         };
@@ -153,13 +159,22 @@ export function upgradeSuite(name: string, open: () => Promise<Store>): void {
         const deploy = (on: typeof one, agent: string, code: string) =>
           on.it.deploy({ agent, manifest: MANIFEST, code });
 
-        const provider = deploy(one, 'elsewhere', 'elsewhere@1');
-        await expect(provider).rejects.toMatchObject({ code: 'unsupported_feature' });
-        await expect(provider).rejects.toThrow(/elsewhere.*it has fake/);
+        // Deploying an agent whose provider is not enabled on this engine succeeds,
+        // and creating an actor on that provider fails at runtime.
+        const elsewhere = await deploy(one, 'elsewhere', 'elsewhere@1');
+        expect(elsewhere.created).toBe(true);
+        const refused = one.it.createActor({
+          agent: elsewhere.agent.id,
+          provider: 'elsewhere',
+          modelId: 'm1',
+          reasoning: 'medium',
+        });
+        await expect(refused).rejects.toMatchObject({ code: 'unsupported_feature' });
+        await expect(refused).rejects.toThrow(/elsewhere.*it has fake/);
+
         const features = deploy(one, 'machines', 'machines@1');
         await expect(features).rejects.toMatchObject({ code: 'unsupported_feature' });
         await expect(features).rejects.toThrow(/machine, telepathy/);
-        expect((await store.listAgents()).items).toEqual([]);
 
         // An engine that has them takes it.
         const two = w.engine([], { versions, options: { features: ['machine', 'telepathy'] } });
@@ -177,13 +192,13 @@ export function upgradeSuite(name: string, open: () => Promise<Store>): void {
         expect((await store.listAgents()).items).toEqual([]);
       });
 
-      it('keeps what the agent asks of its provider as the provider read it, and refuses what it has not', async () => {
+      it('validates what the agent asks of its declared providers, and refuses what a provider has not', async () => {
         const provider = {
           ...fakeProvider({ run: async () => says('Hello.') }),
           parseOptions: (given: unknown) => {
             const asked = (given ?? {}) as { webSearch?: unknown; depth?: unknown };
             if (asked.depth !== undefined) throw new TypeError('Fake has no depth');
-            return asked.webSearch === undefined ? {} : { webSearch: true, read: 'by fake' };
+            return asked.webSearch === undefined ? {} : { webSearch: true };
           },
         };
         const one = w.engine([], {
@@ -195,7 +210,6 @@ export function upgradeSuite(name: string, open: () => Promise<Store>): void {
         });
         expect((await one.deploy('orders@2')).deployment.definition.providerOptions).toEqual({
           webSearch: true,
-          read: 'by fake',
         });
         const refused = one.deploy('orders@3');
         await expect(refused).rejects.toMatchObject({ code: 'invalid_agent' });
@@ -293,7 +307,14 @@ export function upgradeSuite(name: string, open: () => Promise<Store>): void {
         expect(actor).toMatchObject({ deployment: { version: 1 }, pinned: true });
         await expect(one.createActor({ version: 9 })).rejects.toMatchObject({ code: 'not_found' });
         const nobody = makeId('agent', { now: w.clock(), random: new Uint8Array(10).fill(9) });
-        await expect(one.it.createActor({ agent: nobody })).rejects.toMatchObject({
+        await expect(
+          one.it.createActor({
+            agent: nobody,
+            provider: 'fake',
+            modelId: 'fake-1',
+            reasoning: 'medium',
+          }),
+        ).rejects.toMatchObject({
           code: 'not_found',
         });
       });
@@ -342,12 +363,18 @@ export function upgradeSuite(name: string, open: () => Promise<Store>): void {
         await one.deploy('orders@2');
         const first = await one.it.createActor({
           agent: (await one.agent()).id,
+          provider: 'fake',
+          modelId: 'fake-1',
+          reasoning: 'medium',
           externalId: 'telegram:4411',
           configuration: { region: 'eu' },
         });
         const made = one.executor.made.length;
         const again = await one.it.createActor({
           agent: (await one.agent()).id,
+          provider: 'fake',
+          modelId: 'fake-1',
+          reasoning: 'medium',
           externalId: 'telegram:4411',
           configuration: 'not even looked at',
         });

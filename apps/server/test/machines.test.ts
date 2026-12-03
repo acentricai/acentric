@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { calls, says } from '@acentric/ai/testing';
 import type { TaskEnd, TaskKind } from '@acentric/core';
 
-import { ADMIN, BASE, api, refusal } from './api.ts';
+import { ADMIN, BASE, FAKE_ACTOR, api, refusal } from './api.ts';
 
 /** The public half of a new key, as a daemon enrols with it. */
 const publicKey = (): string =>
@@ -198,7 +198,10 @@ describe('an actor on a machine', () => {
     const added = await admin.call('machines.create', { body: { name: 'box' } });
     const machine = { id: added.machine.id, cwd: '~/work' };
     const create = (body: object) =>
-      admin.call('actors.create', { params: { agent: agent.id }, body: body as never });
+      admin.call('actors.create', {
+        params: { agent: agent.id },
+        body: { ...FAKE_ACTOR, ...body } as never,
+      });
 
     expect(await refusal(create({}))).toEqual({ code: 'invalid_request', status: 400 });
     // The machine is for no agent until it is said which.
@@ -245,12 +248,15 @@ describe('an actor on a machine', () => {
     const plain = await deploy();
     expect(
       await refusal(
-        admin.call('actors.create', { params: { agent: plain.agent.id }, body: { machine } }),
+        admin.call('actors.create', {
+          params: { agent: plain.agent.id },
+          body: { ...FAKE_ACTOR, machine },
+        }),
       ),
     ).toEqual({ code: 'invalid_request', status: 400 });
     const { actor: other } = await admin.call('actors.create', {
       params: { agent: plain.agent.id },
-      body: {},
+      body: { ...FAKE_ACTOR },
     });
     expect(other.machine).toBeNull();
     expect(
@@ -275,7 +281,7 @@ describe('an actor on a machine', () => {
       (
         await admin.call('actors.create', {
           params: { agent: agent.id },
-          body: { machine: { id: id as never, cwd: '~/work' } },
+          body: { ...FAKE_ACTOR, machine: { id: id as never, cwd: '~/work' } },
         })
       ).actor;
     const working = await on(box);
@@ -332,7 +338,7 @@ describe('the variables of an actor’s commands', () => {
     const added = await admin.call('machines.create', { body: { name: 'box', agents: '*' } });
     const { actor } = await admin.call('actors.create', {
       params: { agent: agent.id },
-      body: { machine: { id: added.machine.id, cwd: '~', env: { A: '1' } } },
+      body: { ...FAKE_ACTOR, machine: { id: added.machine.id, cwd: '~', env: { A: '1' } } },
     });
     const params = { actor: actor.id };
     await admin.call('inputs.send', {

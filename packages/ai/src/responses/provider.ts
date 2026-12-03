@@ -108,5 +108,33 @@ export function responsesProvider(
       reasoning: reasoningSummary(message.content),
       toolCalls: toolCalls(message.content),
     }),
+    capabilities: { files: profile.files, fileIds: profile.fileIds },
+    encode({ text, toolCalls: calls }, model) {
+      const content = [
+        ...(text === ''
+          ? []
+          : [
+              {
+                type: 'message',
+                role: 'assistant',
+                status: 'completed',
+                content: [{ type: 'output_text', text }],
+              },
+            ]),
+        ...calls.map((call) => ({
+          type: 'function_call',
+          call_id: call.id,
+          name: call.name,
+          arguments:
+            typeof call.arguments === 'string'
+              ? call.arguments
+              : JSON.stringify(call.arguments ?? {}),
+          status: 'completed',
+        })),
+      ];
+      return content.length === 0
+        ? undefined
+        : { role: 'assistant', provider: profile.id, api: RESPONSES_API, model, content };
+    },
   };
 }

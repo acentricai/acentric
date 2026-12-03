@@ -31,6 +31,15 @@ type Loaded = {
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+/** Brings a bundle protocol 1 definition (`provider`) to protocol 2 (`providers`). */
+export function upgradeDefinitionV1(given: unknown): unknown {
+  if (typeof given !== 'object' || given === null || Array.isArray(given)) return given;
+  const record = given as { readonly [key: string]: unknown };
+  if (typeof record['provider'] !== 'string' || record['providers'] !== undefined) return given;
+  const { provider, ...rest } = record;
+  return { ...rest, providers: [provider] };
+}
+
 export class InProcessExecutor implements Executor {
   readonly #secrets: SecretSource;
   readonly #loaded = new Map<DeploymentId, Loaded>();
@@ -72,7 +81,10 @@ export class InProcessExecutor implements Executor {
     }
     let definition: AgentDefinition;
     try {
-      definition = agentDefinitionSchema.parse(entry.describe());
+      const described = entry.describe() as unknown;
+      definition = agentDefinitionSchema.parse(
+        entry.protocol === 1 ? upgradeDefinitionV1(described) : described,
+      );
     } catch (error) {
       throw new BundleError(messageOf(error), { cause: error });
     }

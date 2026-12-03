@@ -31,7 +31,7 @@ const tool = (name: string, description: string, more: Partial<Declared> = {}): 
   ...more,
 });
 const agent = (...tools: Declared[]): AgentDefinition => ({
-  provider: 'fake',
+  providers: ['fake'],
   instructions: '',
   configuration: null,
   tools,

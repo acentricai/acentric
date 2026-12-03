@@ -115,7 +115,8 @@ describe('what a release left', () => {
         // release's one account, its provider's default.
         for (const actor of facts.actors) {
           const found = await admin.call('actors.get', { params: { actor: actor.id as ActorId } });
-          expect(found.account).toBe(accounts.items[0]?.id);
+          expect(found.provider).toBe('fake');
+          expect(found.accounts['fake']).toBe(accounts.items[0]?.id);
         }
         const machines = await admin.call('machines.list', {});
         expect(machines.items.map((machine) => machine.name)).toEqual(facts.machines);

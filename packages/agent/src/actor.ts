@@ -20,8 +20,8 @@ export type ActorMachine = {
 };
 
 /**
- * `P` is the agent's provider, `TConfigInput` what its `configuration` schema takes, and `M`
- * whether its actors work on a machine. An agent with no `configuration` schema takes none.
+ * `P` are the agent's allowed providers, `TConfigInput` what its `configuration` schema takes,
+ * and `M` whether its actors work on a machine. An agent with no `configuration` schema takes none.
  */
 export type CreateActor<
   P extends Provider = Provider,
@@ -32,10 +32,14 @@ export type CreateActor<
   readonly name?: string;
   /** The caller's own ID for it. Creating with one an actor of the agent has gives that actor back. */
   readonly externalId?: string;
-  /** The model the actor runs on. Without it, the provider's default. */
-  readonly modelId?: ModelId<P>;
-  /** How hard the model thinks. Without it, the default. */
-  readonly reasoning?: Reasoning;
+  /** The provider the actor runs on. */
+  readonly provider: P;
+  /** The model the actor runs on. */
+  readonly modelId: ModelId<P>;
+  /** How hard the model thinks. */
+  readonly reasoning: Reasoning;
+  /** Model accounts for this actor and its subagents, by provider ID. */
+  readonly accounts?: { readonly [provider: string]: string };
 } & (boolean extends M
   ? {
       /** The machine the actor works on, with its working directory. Without it, it has none. */

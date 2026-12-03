@@ -218,7 +218,14 @@ export function codeSuite(name: string, open: () => Promise<Store>): void {
           manifest: MANIFEST,
           code: servers === undefined ? 'scripted@1' : 'served@1',
         });
-        actor = (await one.it.createActor({ agent: agent.id })).actor.id;
+        actor = (
+          await one.it.createActor({
+            agent: agent.id,
+            provider: 'fake',
+            modelId: 'fake-1',
+            reasoning: 'medium',
+          })
+        ).actor.id;
       }
       const id = actor;
       const lines = async () => (await store.conversation(id)).map(lineOf);
@@ -885,8 +892,14 @@ return rows;`;
           'result: t1 is not a script: it is a schedule task',
         );
         // Of another actor, there is none of that ID.
-        const other = (await one.it.createActor({ agent: (await one.it.getActor(actor)).agent }))
-          .actor.id;
+        const other = (
+          await one.it.createActor({
+            agent: (await one.it.getActor(actor)).agent,
+            provider: 'fake',
+            modelId: 'fake-1',
+            reasoning: 'medium',
+          })
+        ).actor.id;
         script.push(
           calls({
             id: 'o1',

@@ -14,6 +14,7 @@ import type {
   MachineFileRequest,
   Json,
   MachineId,
+  ProviderId,
   Reasoning,
 } from '@acentric/protocol';
 
@@ -27,6 +28,7 @@ export type CallContext = {
   readonly actorName: string | null;
   readonly externalId: string | null;
   readonly configuration: Json | null;
+  readonly provider: ProviderId;
   readonly modelId: string;
   readonly reasoning: Reasoning;
   /**
@@ -48,6 +50,7 @@ export function contextOf(actor: Actor): CallContext {
     actorName: actor.name,
     externalId: actor.externalId,
     configuration: actor.configuration,
+    provider: actor.provider,
     modelId: actor.modelId,
     reasoning: actor.reasoning,
     machine: actor.machine === null ? null : { id: actor.machine.id, cwd: actor.machine.cwd },

@@ -105,8 +105,32 @@ export interface Provider {
   readonly plan?: true;
   /** Reads an answer this provider wrote. */
   read(message: AssistantMessage): AnswerView;
+  /**
+   * Encodes a foreign answer's text and tool calls (without reasoning) into this provider's
+   * wire format, so a conversation can continue after a provider switch. Returns undefined when
+   * the answer has neither text nor tool calls.
+   */
+  encode?(
+    view: { readonly text: string; readonly toolCalls: readonly ToolCall[] },
+    model: string,
+  ): AssistantMessage | undefined;
   /** An answer this provider wrote, without what it gives of its reasoning. */
   withoutReasoning(message: AssistantMessage): AssistantMessage;
+  /**
+   * What media kinds this provider accepts in user/tool messages. Omitted fields default to true.
+   * Used when projecting history after a provider switch to degrade unsupported media cleanly.
+   */
+  readonly capabilities?: {
+    /** Whether document/file parts are accepted. */
+    readonly files?: boolean;
+    /** Whether provider-scoped `file_id` sources are accepted. */
+    readonly fileIds?: boolean;
+  };
+  /**
+   * Closes any live provider-side session kept for `session` (such as a Claude Code process),
+   * e.g. when an actor switches away from this provider.
+   */
+  dropSession?(session: string): void;
   /**
    * Asks the provider whether it takes a credential, without calling a model. Rejects with a
    * `ModelFailure`: of kind `auth` when the provider refuses it, and of another kind when the

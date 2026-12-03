@@ -45,7 +45,7 @@ describe('loading code', () => {
   it('gives what the code says it is', async () => {
     const definition = await load(await bundle('plain'));
     expect(definition).toEqual({
-      provider: 'fake',
+      providers: ['fake'],
       instructions: 'You say hello.',
       configuration: null,
       tools: [

@@ -211,6 +211,8 @@ export function compactionSuite(name: string, open: () => Promise<Store>): void 
             keepFromSeq: 3,
             tokensBefore: 110,
             reason: 'threshold',
+            provider: 'fake',
+            account: null,
             createdAt: expect.any(Number) as number,
           },
         ]);
@@ -500,7 +502,12 @@ export function compactionSuite(name: string, open: () => Promise<Store>): void 
         );
         const lead = await one.it.deploy({ agent: 'lead', manifest: MANIFEST, code: 'lead@small' });
         await one.it.deploy({ agent: 'helper', manifest: MANIFEST, code: 'helper@1' });
-        const { actor } = await one.it.createActor({ agent: lead.agent.id });
+        const { actor } = await one.it.createActor({
+          agent: lead.agent.id,
+          provider: 'fake',
+          modelId: 'fake-1',
+          reasoning: 'medium',
+        });
         await one.say(actor.id, 'Start.');
         await one.it.settled(actor.id);
         await one.it.compact(actor.id);

@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { calls, says } from '@acentric/ai/testing';
 import type { TaskEnd, TaskKind } from '@acentric/core';
 
-import { api, refusal } from './api.ts';
+import { FAKE_ACTOR, api, refusal } from './api.ts';
 
 /** A kind of task whose work goes on until a test ends it, or it is stopped. */
 function jobs() {
@@ -55,7 +55,10 @@ describe('an actor’s tasks', () => {
     );
     const { admin, deploy, say, engine, failures } = one;
     const { agent } = await deploy();
-    const { actor } = await admin.call('actors.create', { params: { agent: agent.id }, body: {} });
+    const { actor } = await admin.call('actors.create', {
+      params: { agent: agent.id },
+      body: { ...FAKE_ACTOR },
+    });
     const params = { actor: actor.id };
     await say(actor.id, 'Do both.');
 
@@ -114,8 +117,14 @@ describe('an actor’s tasks', () => {
     });
     const { admin, deploy, say, keyed, engine } = one;
     const { agent } = await deploy();
-    const { actor } = await admin.call('actors.create', { params: { agent: agent.id }, body: {} });
-    const other = await admin.call('actors.create', { params: { agent: agent.id }, body: {} });
+    const { actor } = await admin.call('actors.create', {
+      params: { agent: agent.id },
+      body: { ...FAKE_ACTOR },
+    });
+    const other = await admin.call('actors.create', {
+      params: { agent: agent.id },
+      body: { ...FAKE_ACTOR },
+    });
     await say(actor.id, 'Do a.');
     const task = { actor: actor.id, task: 'j1' };
     const notFound = { code: 'not_found', status: 404 };
@@ -172,7 +181,10 @@ describe('an actor that is aborted', () => {
     );
     const { admin, deploy, engine, keyed } = one;
     const { agent } = await deploy();
-    const { actor } = await admin.call('actors.create', { params: { agent: agent.id }, body: {} });
+    const { actor } = await admin.call('actors.create', {
+      params: { agent: agent.id },
+      body: { ...FAKE_ACTOR },
+    });
     const params = { actor: actor.id };
     await admin.call('inputs.send', {
       params,

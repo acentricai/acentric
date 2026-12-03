@@ -1,9 +1,6 @@
-// Type tests: this file is only compiled, as part of the build. It is the old harness's own,
-// kept as it was but for two cases, so that what agents written for it rely on still holds:
-// a provider the framework does not know is now taken, and Claude is no provider of its own.
-// It is not formatted, since a `@ts-expect-error` must stay on the line above what fails. Each
-// `@ts-expect-error` must be over a line that fails to compile, and each
-// `Expect<Equal<…>>` must hold.
+// Type tests: this file is only compiled, as part of the build. It is not formatted, since a
+// `@ts-expect-error` must stay on the line above what fails. Each `@ts-expect-error` must be
+// over a line that fails to compile, and each `Expect<Equal<…>>` must hold.
 
 import { z } from 'zod';
 
@@ -27,7 +24,7 @@ type Expect<T extends true> = T;
 
 // The smallest agent
 
-const smallest = new Agent({ provider: 'anthropic', instructions: 'You review changes.' });
+const smallest = new Agent({ providers: ['anthropic'], instructions: 'You review changes.' });
 
 // An agent with every part
 
@@ -64,7 +61,7 @@ const customerNotes = tool({
 const Push = z.object({ ref: z.string(), commits: z.number() });
 
 const full = new Agent({
-  provider: 'anthropic',
+  providers: ['anthropic', 'openai'],
   instructions: 'You help with order questions.',
   configuration: Configuration,
   tools: [
@@ -75,8 +72,8 @@ const full = new Agent({
       name: 'estimate',
       description: 'Estimates the work, in the unit the actor was configured with.',
       parameters: z.object({ tasks: z.array(z.string()) }),
-      execute: ({ tasks }, { configuration, actor }) =>
-        `${tasks.length} ${configuration.unit} for ${configuration.customer} (${actor})`,
+      execute: ({ tasks }, { configuration, actor, provider }) =>
+        `${tasks.length} ${configuration.unit} for ${configuration.customer} (${actor}, ${provider})`,
     },
   ],
   mcps: {
@@ -112,6 +109,7 @@ const full = new Agent({
         schema: z.object({ strict: z.boolean().describe('Whether it refuses on any doubt') }),
         create: ({ strict }, { machine, reasoning, configuration }) => ({
           machine,
+          provider: 'anthropic',
           modelId: 'claude-opus-5-5',
           reasoning: strict ? 'high' : reasoning,
           configuration: { strict, customer: configuration.customer },
@@ -127,8 +125,28 @@ const full = new Agent({
   ],
   compactionSettings: {
     'claude-opus-5-5': { threshold: 800_000, reserve: 50_000 },
+    'gpt-6.2-sol': { threshold: 250_000 },
     'a-model-the-types-do-not-know': { threshold: 100_000 },
   },
+});
+
+// Per-provider configuration object form
+const multiConfig = new Agent({
+  providers: {
+    anthropic: {
+      webSearch: { allowedDomains: ['docs.example.com'] },
+      compactionSettings: { 'claude-opus-5-5': { threshold: 200_000 } },
+    },
+    claude: {
+      webSearch: true,
+      compactionSettings: { 'claude-opus-5-5': { threshold: 150_000 } },
+    },
+    fireworks: {
+      webSearch: false,
+    },
+  },
+  instructions: 'You work across providers.',
+  webSearch: true,
 });
 
 // What is read off an agent
@@ -147,39 +165,58 @@ export type Tests = [
       }
     >
   >,
-  // An agent's provider, kept as it was written.
-  Expect<Equal<(typeof full)['provider'], 'anthropic'>>,
+  Expect<Equal<CreateActorOf<typeof full>['provider'], 'anthropic' | 'openai'>>,
+  Expect<Equal<CreateActorOf<typeof multiConfig>['provider'], 'anthropic' | 'claude' | 'fireworks'>>,
 ];
 
 // Creating an actor
 
 export const created: CreateActorOf<typeof full>[] = [
   // The schema's defaults may be left out.
-  { configuration: { customer: 'acme' } },
   {
-    modelId: 'claude-sonnet-5-5',
+    provider: 'anthropic',
+    modelId: 'claude-opus-5-5',
+    reasoning: 'medium',
+    configuration: { customer: 'acme' },
+  },
+  {
+    provider: 'openai',
+    modelId: 'gpt-6.2-sol',
     reasoning: 'xhigh',
+    accounts: { openai: 'acc_1' },
     configuration: { customer: 'acme', unit: 'days' },
   },
   // A model the types do not know is taken too.
-  { modelId: 'claude-next', configuration: { customer: 'acme' } },
+  {
+    provider: 'anthropic',
+    modelId: 'claude-next',
+    reasoning: 'high',
+    configuration: { customer: 'acme' },
+  },
 ];
 
 // @ts-expect-error The agent's configuration has a required field, so one must be given.
-export const withoutConfiguration: CreateActorOf<typeof full> = { modelId: 'claude-opus-5-5' };
+export const withoutConfiguration: CreateActorOf<typeof full> = { provider: 'anthropic', modelId: 'claude-opus-5-5', reasoning: 'medium' };
 
-export const ofSmallest: CreateActorOf<typeof smallest> = { reasoning: 'low' };
+// @ts-expect-error Provider, modelId, and reasoning are required.
+export const missingFields: CreateActorOf<typeof smallest> = { reasoning: 'low' };
+
+export const ofSmallest: CreateActorOf<typeof smallest> = {
+  provider: 'anthropic',
+  modelId: 'claude-opus-5-5',
+  reasoning: 'low',
+};
 
 // @ts-expect-error An agent with no `configuration` schema takes none.
-export const unexpected: CreateActorOf<typeof smallest> = { configuration: { customer: 'acme' } };
+export const unexpected: CreateActorOf<typeof smallest> = { provider: 'anthropic', modelId: 'claude-opus-5-5', reasoning: 'low', configuration: { customer: 'acme' } };
 
 // @ts-expect-error A reasoning level is one of the five.
-export const tooHard: CreateActor = { reasoning: 'extreme' };
+export const tooHard: CreateActor = { provider: 'anthropic', modelId: 'claude-opus-5-5', reasoning: 'extreme' };
 
 // What does not compile
 
 new Agent({
-  provider: 'openai',
+  providers: ['openai'],
   instructions: '',
   subagents: [
     { id: 'plain', description: 'Has nothing to fill in.' },
@@ -202,15 +239,15 @@ new Agent({
 });
 
 // A provider the framework does not know is taken as it is: providers are the engine's to
-// have, and it says at the deploy whether it has this one.
-const unknownProvider = new Agent({ provider: 'mistral', instructions: '', webSearch: true });
-type UnknownProvider = [Expect<Equal<(typeof unknownProvider)['provider'], 'mistral'>>];
+// have, and it says whether it has this one.
+const unknownProvider = new Agent({ providers: ['mistral'], instructions: '', webSearch: true });
+type UnknownProvider = [Expect<Equal<CreateActorOf<typeof unknownProvider>['provider'], 'mistral'>>];
 
 // @ts-expect-error An agent has instructions.
-new Agent({ provider: 'openai' });
+new Agent({ providers: ['openai'] });
 
 new Agent({
-  provider: 'openai',
+  providers: ['openai'],
   instructions: '',
   // @ts-expect-error This tool expects a customer, and the agent's actors have no configuration.
   tools: [customerNotes],
@@ -244,14 +281,14 @@ tool({
 });
 
 new Agent({
-  provider: 'openai',
+  providers: ['openai'],
   instructions: '',
   // An input's schema only validates: it needs no JSON Schema.
   inputs: { order: { schema: validatesOnly, handler: ({ id }) => id } },
 });
 
 new Agent({
-  provider: 'openai',
+  providers: ['openai'],
   instructions: '',
   inputs: {
     'github.push': {
@@ -263,14 +300,14 @@ new Agent({
 });
 
 new Agent({
-  provider: 'openai',
+  providers: ['openai'],
   instructions: '',
   // @ts-expect-error A subagent has a description.
   subagents: [{ id: 'explorer' }],
 });
 
 new Agent({
-  provider: 'openai',
+  providers: ['openai'],
   instructions: '',
   compactionSettings: {
     // @ts-expect-error Compaction has a threshold and a reserve, and nothing else.
@@ -279,7 +316,7 @@ new Agent({
 });
 
 new Agent({
-  provider: 'openai',
+  providers: ['openai'],
   instructions: '',
   // @ts-expect-error An agent has no hooks.
   hooks: {},
@@ -296,7 +333,7 @@ tool({
 
 // A schedule handler gets the times as dates, and the agent's configuration.
 new Agent({
-  provider: 'anthropic',
+  providers: ['anthropic'],
   instructions: '',
   configuration: z.object({ zone: z.string() }),
   schedule: {
@@ -306,7 +343,7 @@ new Agent({
 });
 
 new Agent({
-  provider: 'anthropic',
+  providers: ['anthropic'],
   instructions: '',
   schedule: {
     // @ts-expect-error A schedule handler returns text.
@@ -315,20 +352,22 @@ new Agent({
 });
 
 // Web search is on, or held to some sites, where the provider has one.
-new Agent({ provider: 'anthropic', instructions: '', webSearch: true });
-new Agent({ provider: 'openai', instructions: '', webSearch: { allowedDomains: ['docs.python.org'] } });
-new Agent({ provider: 'chatgpt', instructions: '', webSearch: { blockedDomains: ['example.com'] } });
-new Agent({ provider: 'claude', instructions: '', webSearch: true });
-const searching = new Agent({ provider: 'anthropic', instructions: '', webSearch: { allowedDomains: ['a.com'] } });
+new Agent({ providers: ['anthropic'], instructions: '', webSearch: true });
+new Agent({ providers: ['openai'], instructions: '', webSearch: { allowedDomains: ['docs.python.org'] } });
+new Agent({ providers: ['chatgpt'], instructions: '', webSearch: { blockedDomains: ['example.com'] } });
+new Agent({ providers: ['claude'], instructions: '', webSearch: true });
+const searching = new Agent({ providers: ['anthropic'], instructions: '', webSearch: { allowedDomains: ['a.com'] } });
 const searchSetting: true | WebSearchOptions | undefined = searching.webSearch;
 void searchSetting;
 
 // @ts-expect-error Fireworks has no web search.
-new Agent({ provider: 'fireworks', instructions: '', webSearch: true });
+new Agent({ providers: ['fireworks'], instructions: '', webSearch: true });
+// @ts-expect-error Claude's search takes no list of sites.
+new Agent({ providers: ['claude'], instructions: '', webSearch: { allowedDomains: ['a.com'] } });
 // @ts-expect-error Only some sites, or all but some: not both.
-new Agent({ provider: 'anthropic', instructions: '', webSearch: { allowedDomains: ['a.com'], blockedDomains: ['b.com'] } });
-// @ts-expect-error On, or settings: not off by `false`; it is left out.
-new Agent({ provider: 'openai', instructions: '', webSearch: false });
+new Agent({ providers: ['anthropic'], instructions: '', webSearch: { allowedDomains: ['a.com'], blockedDomains: ['b.com'] } });
+// @ts-expect-error On, or settings: not off by `false` at top level; it is left out.
+new Agent({ providers: ['openai'], instructions: '', webSearch: false });
 
 // An agent whose actors work on a machine: each is created with one, and its code has it.
 const lookupNote = tool({
@@ -339,7 +378,7 @@ const lookupNote = tool({
   execute: async (_args, { machine }) => (machine === null ? 'no machine' : machine.readText('note.txt')),
 });
 const onMachine = new Agent({
-  provider: 'anthropic',
+  providers: ['anthropic'],
   instructions: '',
   machine: true,
   tools: [
@@ -367,13 +406,15 @@ const onMachine = new Agent({
   },
 });
 type OnMachine = [Expect<Equal<(typeof onMachine)['machine'], true>>];
-export const onMachineActors: CreateActorOf<typeof onMachine>[] = [{ machine: { id: 'laptop', cwd: '~/work' } }];
+export const onMachineActors: CreateActorOf<typeof onMachine>[] = [
+  { provider: 'anthropic', modelId: 'claude-opus-5-5', reasoning: 'medium', machine: { id: 'laptop', cwd: '~/work' } },
+];
 // @ts-expect-error An actor of an agent whose actors work on a machine is created with one.
-export const noMachineGiven: CreateActorOf<typeof onMachine> = {};
+export const noMachineGiven: CreateActorOf<typeof onMachine> = { provider: 'anthropic', modelId: 'claude-opus-5-5', reasoning: 'medium' };
 
 // An agent that says nothing has none: no machine is given, and its code has none.
 const offMachine = new Agent({
-  provider: 'anthropic',
+  providers: ['anthropic'],
   instructions: '',
   tools: [
     lookupNote,
@@ -390,9 +431,9 @@ const offMachine = new Agent({
 });
 type OffMachine = [Expect<Equal<(typeof offMachine)['machine'], false>>];
 // @ts-expect-error An actor of an agent with no machine is given none.
-export const machineGiven: CreateActorOf<typeof offMachine> = { machine: { id: 'laptop', cwd: '~' } };
+export const machineGiven: CreateActorOf<typeof offMachine> = { provider: 'anthropic', modelId: 'claude-opus-5-5', reasoning: 'medium', machine: { id: 'laptop', cwd: '~' } };
 new Agent({
-  provider: 'anthropic',
+  providers: ['anthropic'],
   instructions: '',
   machine: false,
   tools: [
@@ -415,7 +456,7 @@ export type MachineTypes = [OnMachine, OffMachine, OptionsDefault];
 
 /** The secrets an agent reads are named, and its code is told more of the actor it runs for. */
 const withSecrets = new Agent({
-  provider: 'anthropic',
+  providers: ['anthropic'],
   instructions: '',
   secrets: ['ORDERS_API_KEY'],
   tools: [
@@ -423,13 +464,14 @@ const withSecrets = new Agent({
       name: 'whoami',
       description: 'Says who the actor is.',
       parameters: z.object({}),
-      execute: (_args, { agent, agentName, actor, actorName, externalId }) => {
-        const ids: [string, string, string, string | null, string | null] = [
+      execute: (_args, { agent, agentName, actor, actorName, externalId, provider }) => {
+        const ids: [string, string, string, string | null, string | null, string] = [
           agent,
           agentName,
           actor,
           actorName,
           externalId,
+          provider,
         ];
         return ids.join(' ');
       },
@@ -439,29 +481,35 @@ const withSecrets = new Agent({
 type WithSecrets = [Expect<Equal<(typeof withSecrets)['secrets'], readonly string[]>>];
 
 /** An actor may be created with a name, and with the caller's own ID for it. */
-export const named: CreateActorOf<typeof withSecrets> = { name: 'eu-desk', externalId: 'telegram:4411' };
+export const named: CreateActorOf<typeof withSecrets> = {
+  provider: 'anthropic',
+  modelId: 'claude-opus-5-5',
+  reasoning: 'medium',
+  name: 'eu-desk',
+  externalId: 'telegram:4411',
+};
 
 // Instructions made for each actor: the function's context is typed by the agent's
 // configuration and by whether its actors work on a machine.
 
 const madeOnMachine = new Agent({
-  provider: 'anthropic',
+  providers: ['anthropic'],
   configuration: z.object({ repo: z.string(), strict: z.boolean().default(false) }),
   machine: true,
-  instructions: ({ configuration, machine, actorName, modelId }) => {
+  instructions: ({ configuration, machine, actorName, provider, modelId }) => {
     type Given = [
       Expect<Equal<typeof configuration, { repo: string; strict: boolean }>>,
       Expect<Equal<typeof machine, InstructionsMachine>>,
     ];
     const checks: Given = [true, true];
     void checks;
-    return `${configuration.repo} at ${machine.cwd}, for ${actorName ?? modelId}`;
+    return `${configuration.repo} at ${machine.cwd}, for ${actorName ?? `${provider}/${modelId}`}`;
   },
 });
 type MadeOnMachine = [Expect<Equal<CreateActorOf<typeof madeOnMachine>['configuration'], { repo: string; strict?: boolean | undefined }>>];
 
 new Agent({
-  provider: 'anthropic',
+  providers: ['anthropic'],
   instructions: ({ machine }) => {
     type NoMachine = [Expect<Equal<typeof machine, null>>];
     const checks: NoMachine = [true];
@@ -471,13 +519,13 @@ new Agent({
 });
 
 new Agent({
-  provider: 'anthropic',
+  providers: ['anthropic'],
   // @ts-expect-error Instructions are made at once: not by an async function.
   instructions: async () => 'Later.',
 });
 
 new Agent({
-  provider: 'anthropic',
+  providers: ['anthropic'],
   machine: true,
   instructions: (context) => {
     // @ts-expect-error Instructions are made without secrets.
