@@ -3,6 +3,47 @@
 What changed in each version, for the people who run a server. What a version promises is in
 [versions.md](docs/self-hosting/versions.md).
 
+## 0.30.0
+
+**Upgrading from 0.24.** Take this version's image, or take it from the dashboard where an
+updater runs. **The database changes**: the new version backs it up first, then gives each actor
+its agent's provider, and its one model account as the account of that provider. An agent no
+longer has a provider of its own, and each deployment's definition lists its agent's one
+provider as `providers`. Deployed agents carry over and keep running. **The bundle protocol is
+now 2**: code built with an older SDK still deploys, as an agent of one provider. Deploy your
+agents again with this version's command before the next minor version.
+
+**The API changes, where an actor's provider, model and accounts are set and read.**
+
+- `Agent.provider` is gone. An actor says its own as `provider`, and its model accounts as
+  `accounts`, keyed by provider, in place of `account`.
+- `POST /v1/agents/{agent}/actors` needs `provider`, `modelId` and `reasoning`, and takes
+  `accounts` in place of `account`. A provider left out of `accounts` uses its default.
+- `PATCH /v1/actors/{actor}` takes `provider` (with `modelId`) between turns, and `accounts`
+  at any time, in a turn or between them. In `accounts`, `null` puts a provider back on its
+  default.
+- `GET /v1/actors` filters by `provider`.
+- The agent SDK: `new Agent({ provider })` is now `new Agent({ providers: [...] })`, or an
+  object keyed by provider. A subagent's `create` returns `provider` in place of `account`.
+- `acentric actors create` needs `--provider`, `--model` and `--reasoning`, and `--account` can
+  be given once for each provider.
+
+- **Added:** an agent can run on several providers. It lists them in order as `providers`, and
+  the first is its default. Given as an object, each provider can have a `webSearch` and
+  `compactionSettings` of its own, and `webSearch: false` turns web search off for it.
+- **Added:** an actor can be moved to another of its agent's providers between turns, with a
+  model of that provider. Its conversation goes with it, sent in the new provider's form.
+  Compactions another provider wrote are used where they can be read, and passed over where
+  they cannot. Images and files the new provider or model cannot take are sent as a line of
+  text.
+- **Added:** an actor's model accounts can be changed at any time. A call that is waiting to
+  try again tries again at once on the new account. `acentric actors update` changes an actor's
+  accounts, provider, model, reasoning or name.
+- **Changed:** a subagent is given its spawner's model accounts, for every provider, and runs
+  on the provider its `create` names, or its agent's first.
+- **Changed:** in the dashboard, an actor is created with its provider, model and reasoning,
+  and its page changes its provider, model and accounts.
+
 ## 0.24.0
 
 **Upgrading from 0.23.** Take this version's image, or take it from the dashboard where an
