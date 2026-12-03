@@ -12,7 +12,7 @@ your network, a laptop, or a sandbox the engine made.
 
 ```ts
 export default new Agent({
-  provider: 'openai',
+  providers: ['openai'],
   machine: true,
   configuration: z.object({ repo: z.string() }),
   instructions: ({ configuration, machine }) =>
@@ -40,7 +40,8 @@ or paths from `~`.
 ## Creating an actor on a machine
 
 ```sh
-acentric actors create coder --machine build-box --cwd ~/work/web \
+acentric actors create coder --provider openai --model gpt-6.2-sol --reasoning medium \
+  --machine build-box --cwd ~/work/web \
   --configuration '{"repo":"acme/web"}' --env GITHUB_TOKEN=...
 ```
 

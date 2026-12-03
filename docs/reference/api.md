@@ -32,7 +32,8 @@ curl "$URL/v1/agents?name=support" -H "$AUTH"
 
 # An actor of it. With an externalId, asking again gives the same actor back
 curl -X POST "$URL/v1/agents/agt_.../actors" -H "$AUTH" -H 'content-type: application/json' \
-  -d '{"name": "customer-42", "externalId": "customer-42", "configuration": {"shop": "Acme"}}'
+  -d '{"provider": "anthropic", "modelId": "claude-opus-5-5", "reasoning": "medium",
+       "name": "customer-42", "externalId": "customer-42", "configuration": {"shop": "Acme"}}'
 
 # Send it a message, or an input of a type the agent declares
 curl -X POST "$URL/v1/actors/act_.../inputs" -H "$AUTH" -H 'content-type: application/json' \

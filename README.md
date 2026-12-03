@@ -16,7 +16,7 @@ const shop = (path: string, key: string) =>
   fetch(`https://shop.example.com${path}`, { headers: { authorization: `Bearer ${key}` } });
 
 export default new Agent({
-  provider: 'anthropic',
+  providers: ['anthropic'],
 
   // What each actor is created with, checked by its schema.
   configuration: z.object({ shop: z.string() }),
@@ -65,7 +65,8 @@ export default new Agent({
 ```sh
 acentric deploy                                      # a new version of each agent
 acentric secrets set support SHOP_KEY                # read by its tools, never in its code
-acentric actors create support --name acme --configuration '{"shop":"Acme"}'
+acentric actors create support --provider anthropic --model claude-opus-5-5 --reasoning medium \
+  --name acme --configuration '{"shop":"Acme"}'
 acentric actors send support/acme "Where is my order 1042?" --follow
 acentric actors send support/acme --type ticket \
   --payload '{"from":"sam@example.com","subject":"Late","body":"Still nothing."}'
