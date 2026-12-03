@@ -1486,10 +1486,13 @@ export class ActorDriver {
 
     // If the projected history exceeds the model's entire window (e.g. after falling back past
     // an unreadable opaque compaction), fold it iteratively in window-sized chunks so early
-    // context is summarized rather than truncated.
+    // context is summarized rather than truncated. Only for a view projected across providers:
+    // a conversation of the actor's own provider is compacted as before, by the provider where
+    // it compacts, so that its reasoning is kept. The estimate counts encrypted reasoning as
+    // text, and would otherwise pass it over.
     const estimated = entries.reduce((sum, entry) => sum + estimateTokens(entry.message), 0);
     const chunked =
-      estimated > how.window
+      this.#view?.mixed === true && estimated > how.window
         ? planChunkedSummary(entries, how.reserve, nextSeq, how.reader, maxChars)
         : undefined;
     if (chunked !== undefined) {

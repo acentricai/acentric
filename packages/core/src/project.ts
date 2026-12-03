@@ -319,16 +319,17 @@ export function projectConversation(given: {
         const view = host.read(message);
         const normalizedCalls = view.toolCalls.map((call) => {
           foreignCallIds.add(call.id);
-          const id = mapCallId(call.id);
-          keptCallIds.add(id);
-          return { id, name: call.name, arguments: call.arguments };
+          return { id: mapCallId(call.id), name: call.name, arguments: call.arguments };
         });
         const encoded = host.encode(
           target.provider,
           { text: view.text, toolCalls: normalizedCalls },
           target.modelId,
         );
-        if (encoded !== undefined) entries.push(withSeq(encoded));
+        // A call that could not be encoded is not sent, and so neither are its results.
+        if (encoded === undefined) continue;
+        for (const call of normalizedCalls) keptCallIds.add(call.id);
+        entries.push(withSeq(encoded));
         continue;
       }
 
