@@ -3,6 +3,26 @@
 What changed in each version, for the people who run a server. What a version promises is in
 [versions.md](docs/self-hosting/versions.md).
 
+## 0.31.0
+
+**Upgrading from 0.30.** Take this version's image, or take it from the dashboard where an
+updater runs. The database is not changed, and deployed agents carry over. The server no longer
+reads `ACENTRIC_BOAT_TEMPLATE`: remove it. An account at Boat added before this version has its
+base template built the first time a sandbox is made in it without a template. That call, and
+any like it, is refused until the base is ready, a few minutes later. Sandboxes made before keep
+the disk they were made from.
+
+- **Added:** an account at Boat builds its own base template as it is added: Boat's image with
+  the machine program in it, and no script. A sandbox made without `template` is made from it.
+  While the base is building, such a sandbox is refused with 409, and a base that failed or was
+  deleted is built again. A template says whether it is its account's base, as `base`.
+- **Changed:** an account whose only template is its base can be removed, and the base is
+  deleted at Boat with it.
+- **Changed:** in the dashboard, a sandbox is made from its account's base when no template is
+  chosen.
+- **Removed:** `ACENTRIC_BOAT_TEMPLATE`, and `deploy/sandbox/boat-template.sh`, which built that
+  snapshot by hand.
+
 ## 0.30.0
 
 **Upgrading from 0.24.** Take this version's image, or take it from the dashboard where an
