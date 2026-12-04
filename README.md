@@ -74,7 +74,7 @@ acentric actors send support/acme --type ticket \
 
 Every part of an agent is in [Writing an agent](docs/guides/writing-an-agent.md).
 
-> **Alpha.** 0.31.0 is the newest release. It runs, and is tested as it is run, but before 1.0 a
+> **Alpha.** 0.31.1 is the newest release. It runs, and is tested as it is run, but before 1.0 a
 > minor version may change what the API takes and how the server is set up. See
 > [versions](docs/self-hosting/versions.md).
 
@@ -114,7 +114,7 @@ The quickest way to see it run:
 ```sh
 docker run -p 4000:4000 -v acentric-data:/data \
   -e ACENTRIC_SECRET_KEY=$(openssl rand -hex 32) \
-  ghcr.io/acentricai/acentric-server:0.31.0
+  ghcr.io/acentricai/acentric-server:0.31.1
 ```
 
 ## What is in this repository
