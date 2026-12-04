@@ -42,6 +42,7 @@ export const BOAT_UNIT = `[Unit]
 Description=The machine program of a sandbox an Acentric server made
 Wants=network-online.target
 After=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 User=user

@@ -12,7 +12,8 @@
 //! ```text
 //! machine.json   the engine's address and this machine's ID
 //! key            the machine's private key. Never sent anywhere
-//! lock           the process ID of the daemon that runs on this folder
+//! lock           held, with the system's lock, by the daemon that runs on this folder, and
+//!                its process ID, for telling
 //! tasks/         the commands: see `commands.rs`
 //! ```
 
@@ -224,6 +225,45 @@ fn open(server: &str, machine: &str, poll: Duration) -> Result<WebSocket<Stream>
     Ok(socket)
 }
 
+/// Takes the lock of a daemon's folder: refused while a daemon holds it. What holds it is the
+/// system's lock on the file, not the process ID written in it, which is there to be told: a
+/// sandbox stopped and started again on another host keeps its files, and a process of the new
+/// boot may have the ID a daemon had before. The system lets the lock go when its process ends,
+/// and the file is not inherited by the commands, which outlive the daemon, nor by the program
+/// the daemon becomes when it is updated, which takes the lock again.
+fn take_lock(path: &Path) -> Result<fs::File, String> {
+    use std::os::unix::fs::MetadataExt;
+    let failed = |error: io::Error| format!("{}: {error}", path.display());
+    loop {
+        let mut file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)
+            .map_err(failed)?;
+        if !sys::try_lock(&file).map_err(failed)? {
+            let mut text = String::new();
+            let _ = file.read_to_string(&mut text);
+            return Err(match text.trim().parse::<i32>() {
+                Ok(holder) => format!("A daemon runs on this folder already, as process {holder}"),
+                Err(_) => "A daemon runs on this folder already".into(),
+            });
+        }
+        // A daemon that ends removes the file before it lets go of it: one opened before that
+        // is no longer the folder's lock, and the file is opened again.
+        let held = file.metadata().map_err(failed)?;
+        let there = fs::metadata(path).ok();
+        if there.is_none_or(|there| (there.dev(), there.ino()) != (held.dev(), held.ino())) {
+            continue;
+        }
+        file.set_len(0).map_err(failed)?;
+        file.write_all(std::process::id().to_string().as_bytes())
+            .map_err(failed)?;
+        return Ok(file);
+    }
+}
+
 /// One connection, from opening it to losing it.
 struct Session {
     socket: WebSocket<Stream>,
@@ -252,6 +292,8 @@ pub struct Daemon {
     session: Option<Session>,
     /// The update being taken, on a thread of its own, and the request it answers.
     updating: Option<Updating>,
+    /// The folder's lock, held for as long as the daemon is.
+    _lock: fs::File,
 }
 
 /// An update the engine asked for: fetched on a thread of its own, so that the connection, the
@@ -272,19 +314,7 @@ impl Daemon {
                 options.dir.join("machine.json").display()
             )
         })?;
-        let lock = options.dir.join("lock");
-        let own = std::process::id() as i32;
-        let holder = fs::read_to_string(&lock)
-            .ok()
-            .and_then(|text| text.trim().parse::<i32>().ok());
-        if let Some(holder) =
-            holder.filter(|&holder| holder > 0 && holder != own && sys::alive(holder))
-        {
-            return Err(format!(
-                "A daemon runs on this folder already, as process {holder}"
-            ));
-        }
-        fs::write(&lock, own.to_string()).map_err(|error| error.to_string())?;
+        let lock = take_lock(&options.dir.join("lock"))?;
 
         let mut environment = environment::own();
         if let Some(shell) = &options.shell {
@@ -325,6 +355,7 @@ impl Daemon {
             build: update::own_build(),
             session: None,
             updating: None,
+            _lock: lock,
         })
     }
 
@@ -406,6 +437,8 @@ impl Daemon {
                 }
             }
         }
+        // The file goes while it is still held: see `take_lock`. A daemon that becomes its
+        // new program keeps the file, and takes the lock again as that program.
         if !restart {
             let _ = fs::remove_file(self.options.dir.join("lock"));
         }
