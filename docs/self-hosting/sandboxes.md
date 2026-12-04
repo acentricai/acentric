@@ -12,14 +12,15 @@ The server makes sandboxes at the providers it is started with:
 | Provider                 | Setting                                         | For                                                                    |
 | ------------------------ | ----------------------------------------------- | ---------------------------------------------------------------------- |
 | Docker                   | `ACENTRIC_DOCKER_HOST`, `ACENTRIC_DOCKER_IMAGE` | Testing, and a server you alone use. Each sandbox is a container.      |
-| [Boat](https://boat.dev) | `ACENTRIC_BOAT_TEMPLATE`                        | Hosted sandboxes, which the server makes and stops through Boat's API. |
+| [Boat](https://boat.dev) | none                                            | Hosted sandboxes, which the server makes and stops through Boat's API. |
 
 **Docker** is given Docker's API, such as `unix:///var/run/docker.sock`, and the sandbox image of
 the server's own version, `ghcr.io/acentricai/acentric-sandbox:<version>`. Whoever may make a
 sandbox then has the computer Docker runs on, so keep it to servers where that is fine.
 
-**Boat** needs a snapshot with the daemon in it: build it with
-`deploy/sandbox/boat-template.sh`, and set `ACENTRIC_BOAT_TEMPLATE` to the name it prints.
+**Boat** needs no setting. When an account at Boat is added, the server builds its base
+template, `base`: Boat's own image with the machine program in it, which takes a few minutes. A
+sandbox made without a template is made from it.
 
 Every setting of both is in [settings](settings.md#sandboxes).
 
@@ -41,8 +42,10 @@ The dashboard does both. A sandbox is for the agents it is made for, as a machin
 - **Templates.** An account at Boat can have templates of its own: a shell script, run as the
   sandbox's user with sudo, whose result is saved as a snapshot
   (`POST /v1/providers/{provider}/templates`). A sandbox made with `template` starts from it,
-  with your tools already installed. This needs a server that hands out the machine program
-  (`ACENTRIC_DOWNLOADS`, which the image sets).
+  with your tools already installed. A sandbox made without one while the base is still being
+  built is refused, and the base is built again if it failed or was deleted. Templates need a
+  server that hands out the machine program (`ACENTRIC_DOWNLOADS`, which the image sets). An
+  account whose only template is its base is removed with it.
 
 ## Sizes and limits
 

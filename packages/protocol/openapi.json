@@ -16028,6 +16028,9 @@
               "support"
             ]
           },
+          "base": {
+            "type": "boolean"
+          },
           "script": {
             "type": "string"
           },
@@ -16078,6 +16081,7 @@
           "id",
           "provider",
           "name",
+          "base",
           "script",
           "status",
           "output",

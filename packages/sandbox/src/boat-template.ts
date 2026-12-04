@@ -1,6 +1,6 @@
-// A template at Boat, built by the server: what `deploy/sandbox/boat-template.sh` does by hand,
-// through Boat's API, with a script of the person's run first. In a sandbox of the account's
-// own, from Boat's base:
+// A template at Boat, built by the server through Boat's API, with a script of the person's run
+// first: none for an account's base, which every sandbox not given a template is made from. In a
+// sandbox of the account's own, from Boat's base:
 //
 //   1. the script, as the user `user`, who may use sudo, for as long as it is given
 //   2. the machine program for the sandbox's processor, and what starts it with the sandbox

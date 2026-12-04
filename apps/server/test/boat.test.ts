@@ -5,7 +5,12 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Machines, Sandboxes } from '@acentric/core';
-import type { MachineId, SandboxProviderId, SandboxTemplateId } from '@acentric/protocol';
+import type {
+  MachineId,
+  SandboxProviderId,
+  SandboxTemplate,
+  SandboxTemplateId,
+} from '@acentric/protocol';
 import { boat } from '@acentric/sandbox';
 
 import { FakeDaemon } from '../../../packages/core/test/fake-daemon.ts';
@@ -15,9 +20,14 @@ import { BASE, api, refusal } from './api.ts';
 /** What stands for the machine program the server hands out. */
 const PROGRAM = new Uint8Array([0x7f, 0x45, 0x4c, 0x46]);
 
-/** A server whose sandboxes are made at a Boat of the tests' own, and an account there. */
+/** What a template is saved as at Boat. */
+const savedOf = (id: SandboxTemplateId): string => `acentric-${id.replace('_', '-')}`;
+
+/**
+ * A server whose sandboxes are made at a Boat of the tests' own, and an account there, once its
+ * base is built: what Boat was asked for that is not kept.
+ */
 async function withBoat(
-  template: string | undefined = 'acentric',
   program: ((system: string) => Uint8Array | undefined) | null = () => PROGRAM,
 ) {
   const boatApi = fakeBoat();
@@ -27,7 +37,6 @@ async function withBoat(
       providers: [
         boat({
           fetch: boatApi.fetch,
-          ...(template === '' ? {} : { template }),
           templateTimes: { pollMs: 5, startMs: 2000, saveMs: 2000 },
         }),
       ],
@@ -55,13 +64,27 @@ async function withBoat(
   const account = await one.admin.call('sandboxProviders.create', {
     body: { kind: 'boat', name: 'team', apiKey: 'boat-key-1' },
   });
-  return { ...one, boatApi, machines, daemons, account };
+  let base: SandboxTemplate | undefined;
+  if (program !== null) {
+    for (;;) {
+      const params = { provider: account.id };
+      [base] = (await one.admin.call('sandboxTemplates.list', { params })).items;
+      if (base !== undefined && base.status !== 'building') break;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    boatApi.calls.length = 0;
+  }
+  return { ...one, boatApi, machines, daemons, account, base };
 }
 
 describe('a sandbox at Boat', () => {
-  it('is made in an account added by its key, from the template, and is a machine once its daemon has enrolled', async () => {
-    const { admin, boatApi, account, store, failures } = await withBoat();
+  it('is made in an account added by its key, from its base, and is a machine once its daemon has enrolled', async () => {
+    const { admin, boatApi, account, base, store, failures } = await withBoat();
     expect(account).toMatchObject({ kind: 'boat', name: 'team', account: 'dev@example.com' });
+    // The base was built as the account was added: the machine program, and no script.
+    expect(base).toMatchObject({ name: 'base', base: true, script: '', status: 'ready' });
+    const from = savedOf(base?.id as SandboxTemplateId);
+    expect([...boatApi.saved.keys()]).toEqual([from]);
     // The key is kept sealed, and a key Boat refuses is not kept at all.
     expect(JSON.stringify(await store.listSandboxProviders())).not.toContain('boat-key-1');
     expect(
@@ -83,7 +106,8 @@ describe('a sandbox at Boat', () => {
     });
     expect(made).toMatchObject({
       kind: 'boat',
-      providerSandboxId: 'sbx_1',
+      // The first was the base's builder.
+      providerSandboxId: 'sbx_2',
       vcpu: 4,
       memoryGB: 8,
       idleTimeoutSeconds: 900,
@@ -92,7 +116,7 @@ describe('a sandbox at Boat', () => {
     });
     const [asked] = boatApi.callsOf('POST', /^\/sandboxes$/);
     expect(asked?.body).toMatchObject({
-      from: 'acentric',
+      from,
       type: 'default',
       ttlSeconds: 900,
       labels: { 'acentric.machine': made.machine.id, 'acentric.provider': account.id },
@@ -117,13 +141,14 @@ describe('a sandbox at Boat', () => {
       body: { provider: account.id, vcpu: 2, memoryGB: 4 },
     });
     const params = { machine: made.machine.id };
-    const daemon = daemons.get('sbx_1') as FakeDaemon;
+    const id = made.providerSandboxId as string;
+    const daemon = daemons.get(id) as FakeDaemon;
     daemon.onRun = (run) => {
       daemon.end({ actor: String(run['actor']), task: String(run['task']) });
     };
 
     // Boat's timer ran out: the sandbox is stopped, and its daemon is gone.
-    boatApi.archive('sbx_1');
+    boatApi.archive(id);
     daemon.drop();
     await machines.whenOffline(made.machine.id);
     const listed = await admin.call('sandboxProviders.sandboxes', {
@@ -139,20 +164,24 @@ describe('a sandbox at Boat', () => {
 
     // A command started on it: its timer is set again at the next look.
     await (engine.sandboxes as Sandboxes).keepAwake();
-    expect(boatApi.callsOf('PATCH', /^\/sandboxes\/sbx_1$/).map((call) => call.body)).toEqual([
+    expect(boatApi.callsOf('PATCH', /^\/sandboxes\/sbx_/).map((call) => call.body)).toEqual([
       { ttlSeconds: 3600 },
     ]);
 
     // Deleted, it is deleted at Boat, which is told its ID to confirm.
     await admin.call('sandboxes.delete', { params });
-    expect(boatApi.callsOf('DELETE', /./)[0]?.headers.get('x-ascii-confirm-delete')).toBe('sbx_1');
+    expect(boatApi.callsOf('DELETE', /./)[0]?.headers.get('x-ascii-confirm-delete')).toBe(id);
     expect(boatApi.sandboxes.size).toBe(0);
     expect((await admin.call('machines.list')).items).toEqual([]);
   });
 
-  it('is not made by a server that was not told the template, though an account can be added', async () => {
-    const { admin, boatApi, account } = await withBoat('');
+  it('is not made by a server that hands out no machine program, though an account can be added', async () => {
+    const { admin, boatApi, account } = await withBoat(null);
     expect(account.account).toBe('dev@example.com');
+    // Nor is its base built.
+    expect(
+      (await admin.call('sandboxTemplates.list', { params: { provider: account.id } })).items,
+    ).toEqual([]);
     expect(
       await refusal(
         admin.call('sandboxes.create', { body: { provider: account.id, vcpu: 2, memoryGB: 4 } }),
@@ -175,8 +204,8 @@ describe('a template at Boat', () => {
     }
   }
 
-  it('is built in the account, and a sandbox is made from it in place of the server’s own', async () => {
-    const { admin, boatApi, account, store, failures } = await withBoat();
+  it('is built in the account, and a sandbox is made from it in place of the account’s base', async () => {
+    const { admin, boatApi, account, base, store, failures } = await withBoat();
     const asked = await admin.call('sandboxTemplates.create', {
       params: { provider: account.id },
       body: { name: 'with-jq', script: 'sudo apt-get install -y jq\n' },
@@ -202,14 +231,14 @@ describe('a template at Boat', () => {
       'acentric.template': asked.id,
       'acentric.provider': account.id,
     });
-    const saved = `acentric-${asked.id.replace('_', '-')}`;
-    expect([...boatApi.saved.keys()]).toEqual([saved]);
+    const saved = savedOf(asked.id);
+    expect([...boatApi.saved.keys()]).toEqual([savedOf(base?.id as SandboxTemplateId), saved]);
     expect(boatApi.sandboxes.size).toBe(0);
     const [upload] = boatApi.calls.filter((call) => call.path.endsWith('/acentric-machine'));
     expect(upload).toBeDefined();
     expect(
       (await admin.call('sandboxTemplates.list', { params: { provider: account.id } })).items,
-    ).toEqual([ready]);
+    ).toEqual([base, ready]);
 
     // A sandbox made from it.
     const made = await admin.call('sandboxes.create', {
@@ -226,13 +255,15 @@ describe('a template at Boat', () => {
 
     // Deleted, it is deleted at Boat, and forgotten.
     await admin.call('sandboxTemplates.delete', { params });
-    expect(boatApi.saved.size).toBe(0);
-    expect(await store.listSandboxTemplates()).toEqual([]);
+    expect([...boatApi.saved.keys()]).not.toContain(saved);
     expect(await refusal(admin.call('sandboxTemplates.get', { params }))).toEqual({
       code: 'not_found',
       status: 404,
     });
+    // The account is removed with its base, which is deleted at Boat too.
     await admin.call('sandboxProviders.delete', { params: { provider: account.id } });
+    expect(boatApi.saved.size).toBe(0);
+    expect(await store.listSandboxTemplates()).toEqual([]);
 
     const actions = (await admin.call('audit.list')).items.map((event) => event.action);
     expect(actions).toEqual(
@@ -242,8 +273,7 @@ describe('a template at Boat', () => {
   });
 
   it('is one a sandbox is made from only once it is built, and a build that failed says why', async () => {
-    const { admin, boatApi, account } = await withBoat('');
-    // A server without its own template makes sandboxes from the account's.
+    const { admin, boatApi, account } = await withBoat();
     boatApi.onDetached = () => ({ exitCode: 0, stdout: 'slow\n', looks: 1_000_000 });
     const slow = await admin.call('sandboxTemplates.create', {
       params: { provider: account.id },
@@ -261,7 +291,7 @@ describe('a template at Boat', () => {
       params: { provider: account.id, template: slow.id },
     });
     expect(boatApi.sandboxes.size).toBe(0);
-    expect(boatApi.saved.size).toBe(0);
+    expect(boatApi.saved.size).toBe(1);
 
     boatApi.onDetached = () => ({ exitCode: 2, stdout: 'no such package\n' });
     const bad = await admin.call('sandboxTemplates.create', {
@@ -304,7 +334,7 @@ describe('a template at Boat', () => {
   });
 
   it('is not built by a server that hands out no machine program', async () => {
-    const { admin, boatApi, account } = await withBoat('acentric', null);
+    const { admin, boatApi, account } = await withBoat(null);
     expect(
       await refusal(
         admin.call('sandboxTemplates.create', {

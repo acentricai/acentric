@@ -212,16 +212,11 @@ describe('a server’s settings', () => {
     );
   });
 
-  it('say which snapshot sandboxes are made from at Boat', () => {
-    expect(readSettings({ ACENTRIC_BOAT_TEMPLATE: 'acentric' }).boat).toEqual({
-      template: 'acentric',
+  it('say where Boat’s API is, for tests', () => {
+    expect(readSettings({}).boat).toEqual({});
+    expect(readSettings({ ACENTRIC_BOAT_API_URL: 'http://127.0.0.1:9999/api/v1' }).boat).toEqual({
+      url: 'http://127.0.0.1:9999/api/v1',
     });
-    expect(
-      readSettings({
-        ACENTRIC_BOAT_TEMPLATE: 'acentric',
-        ACENTRIC_BOAT_API_URL: 'http://127.0.0.1:9999/api/v1',
-      }).boat,
-    ).toEqual({ template: 'acentric', url: 'http://127.0.0.1:9999/api/v1' });
   });
 
   it('say where Anthropic’s API is, for tests', () => {

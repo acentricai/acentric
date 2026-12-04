@@ -95,17 +95,19 @@ export const createSandboxRequestSchema = z
     /** Seconds the call waits for its daemon to connect: 60 without it. It answers when they run out. */
     wait: z.number().min(0).max(SANDBOX_WAIT_MAX_S).optional(),
     /**
-     * The template it is made from: a ready one of the same account. Without it, the one the
-     * server was started with.
+     * The template it is made from: a ready one of the same account. Without it, the account's
+     * base, at a provider the server builds templates at.
      */
     template: sandboxTemplateIdSchema.optional(),
   })
   .meta({ id: 'CreateSandboxRequest' });
 export type CreateSandboxRequest = z.infer<typeof createSandboxRequestSchema>;
 
-// Templates: what an account's sandboxes can be made from, in place of the server's own. One is
-// built in a sandbox of the account: its script is run there, the machine program is put in
-// after it, and the sandbox's disk is saved at the provider. The builder is then deleted.
+// Templates: what an account's sandboxes can be made from. One is built in a sandbox of the
+// account: its script is run there, the machine program is put in after it, and the sandbox's
+// disk is saved at the provider. The builder is then deleted. An account is given one as it is
+// added, its base: the machine program and nothing else, what its sandboxes are made from
+// unless another is chosen.
 
 /** The longest script a template is built with, in bytes. */
 export const TEMPLATE_SCRIPT_MAX_BYTES = 65_536;
@@ -132,7 +134,9 @@ export const sandboxTemplateSchema = z
     /** The account it was built in, and is used in. */
     provider: sandboxProviderIdSchema,
     name: nameSchema,
-    /** What it was built with: a shell script, run with bash. */
+    /** Whether it is the account's base: what a sandbox is made from when none is chosen. */
+    base: z.boolean(),
+    /** What it was built with: a shell script, run with bash. Empty for a base. */
     script: z.string(),
     status: sandboxTemplateStatusSchema,
     /** What the build printed, its end: the script's output, then the machine program's install. */

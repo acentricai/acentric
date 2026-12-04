@@ -61,9 +61,6 @@
 //   ACENTRIC_DOWNLOADS      a folder with the acentric command (`acentric.mjs`) and the script
 //                           that installs it (`install-cli.sh`), which the server then hands
 //                           out at `/install-cli.sh`. Without it, it hands out neither
-//   ACENTRIC_BOAT_TEMPLATE  the Boat snapshot sandboxes are made from at Boat (boat.dev), which
-//                           has the machine program in it (see deploy/sandbox/boat-template.sh).
-//                           Without it, an account at Boat can be added, and no sandbox made
 //   ACENTRIC_BOAT_API_URL   Boat's API, in place of https://boat.dev/api/v1. For tests
 //   ACENTRIC_ANTHROPIC_API_URL  Anthropic's API, in place of https://api.anthropic.com: the
 //                           calls of its models and the check of its keys go there. For tests
@@ -325,7 +322,6 @@ export function readSettings(env: { readonly [name: string]: string | undefined 
   const downloads = given('ACENTRIC_DOWNLOADS');
   const dashboard = given('ACENTRIC_DASHBOARD');
 
-  const boatTemplate = given('ACENTRIC_BOAT_TEMPLATE');
   const boatUrl = given('ACENTRIC_BOAT_API_URL');
   if (boatUrl !== undefined && !/^https?:\/\/[^/]+/.test(boatUrl)) {
     throw new InvalidSettings(
@@ -472,10 +468,7 @@ export function readSettings(env: { readonly [name: string]: string | undefined 
     downloads: downloads === undefined ? undefined : resolve(downloads),
     dashboard: dashboard === undefined ? undefined : resolve(dashboard),
     anthropicUrl,
-    boat: {
-      ...(boatTemplate === undefined ? {} : { template: boatTemplate }),
-      ...(boatUrl === undefined ? {} : { url: boatUrl }),
-    },
+    boat: boatUrl === undefined ? {} : { url: boatUrl },
     backups,
     log: { format: format as Format, level: level as Level },
     retention: {

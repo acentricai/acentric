@@ -196,12 +196,6 @@ describe('a sandbox', () => {
         }),
       ),
     ).toEqual({ code: 'not_found', status: 404 });
-    provider.missing = 'Sandboxes at Fake are not set up on this server';
-    expect(await refusal(admin.call('sandboxes.create', { body }))).toEqual({
-      code: 'unavailable',
-      status: 503,
-    });
-    provider.missing = undefined;
     expect(provider.asked('create')).toEqual([]);
 
     const made = await admin.call('sandboxes.create', { body });

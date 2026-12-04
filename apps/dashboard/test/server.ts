@@ -316,6 +316,7 @@ export function fakeServer() {
           id: `tpl_${String(made).padStart(26, '0')}` as SandboxTemplate['id'],
           provider: found.id,
           name: String(body['name']) as SandboxTemplate['name'],
+          base: false,
           script: String(body['script']),
           status: 'building',
           output: '',
