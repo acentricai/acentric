@@ -1,7 +1,7 @@
 // Boat (boat.dev), as a provider of sandboxes: a sandbox is one of Boat's, in an account
-// that is added by its API key. It is made from a saved snapshot that has the daemon in it,
-// the template (see `deploy/sandbox/boat-template.sh`). Boat is given a file to put in the
-// new sandbox, with what its daemon enrols with.
+// that is added by its API key. It is made from a saved snapshot that has the daemon in it: a
+// template of the account, which the engine builds (`boat-template.ts`), its base when none
+// is chosen. Boat is given a file to put in the new sandbox, with what its daemon enrols with.
 //
 // Boat stops a sandbox when its own timer runs out, whatever runs in it, and keeps its disk.
 // The engine uses that timer as the sandbox's idle time, and sets it again while the sandbox
@@ -32,8 +32,6 @@ export const BOAT_SIZES = [
 export const BOAT_PROVISION_PATH = '/home/user/.acentric-provision.json';
 
 export type BoatOptions = {
-  /** The saved snapshot sandboxes are made from, which has the daemon in it. Without it none is made. */
-  readonly template?: string;
   /** Boat's API, in place of https://boat.dev/api/v1. */
   readonly url?: string;
   readonly fetch?: typeof fetch;
@@ -169,11 +167,15 @@ function accountOf(options: BoatOptions, apiKey: string, requestMs: number): San
       const size = BOAT_SIZES.find(
         (each) => each.vcpu === sandbox.vcpu && each.memoryGB === sandbox.memoryGB,
       );
+      // What it is made from has the daemon in it: an account's template, its base when none was chosen.
+      if (sandbox.template === undefined) {
+        throw new ProviderFailed('A sandbox at Boat is made from a template of its account');
+      }
       const data = await call<{ sandbox?: BoatSandbox }>(
         'POST',
         '/sandboxes',
         {
-          from: sandbox.template ?? options.template,
+          from: sandbox.template,
           type: size?.type,
           name: `acentric ${sandbox.machine}`,
           ttlSeconds: sandbox.idleSeconds,
@@ -298,12 +300,6 @@ export function boat(options: BoatOptions = {}): SandboxProvider {
         (each) => `${String(each.vcpu)} vCPU / ${String(each.memoryGB)} GB`,
       ).join(', ');
       return `Boat has no ${String(vcpu)} vCPU / ${String(memoryGB)} GB size. Its sizes: ${sizes}`;
-    },
-    unavailable(): string | undefined {
-      const template = options.template?.trim();
-      return template === undefined || template === ''
-        ? 'Sandboxes at Boat are not set up on this server: it was started without ACENTRIC_BOAT_TEMPLATE'
-        : undefined;
     },
     account: (credential, { requestMs }) => accountOf(options, credential ?? '', requestMs),
   };

@@ -29,6 +29,8 @@ export class FakeProvider implements SandboxProvider {
   readonly label: string;
   readonly credential: 'api_key' | 'none';
   readonly idle: 'provider' | 'engine';
+  /** Whether templates are built at it, as at Boat; at one that does not, as at Docker, none are. */
+  readonly builds: boolean;
   /** The keys it takes, each with whose it is. */
   readonly keys = new Map<string, string>([['good-key', 'dev@example.com']]);
   /** Everything it was asked, in order: `create sbx-1`, `keepFor sbx-1 3600`. */
@@ -38,8 +40,6 @@ export class FakeProvider implements SandboxProvider {
   machines: Machines | undefined;
   /** Whether a sandbox that is made, or started, has its daemon connect. */
   boots = true;
-  /** Why nothing can be made, as a server that was not set up for it says. */
-  missing: string | undefined;
   /** Fails a call, when it gives what with. */
   fail: (call: string, id: string) => Error | undefined = () => undefined;
   /** Takes its time over a call, when it gives how. */
@@ -60,22 +60,20 @@ export class FakeProvider implements SandboxProvider {
       readonly label?: string;
       readonly credential?: 'api_key' | 'none';
       readonly idle?: 'provider' | 'engine';
+      readonly builds?: boolean;
     } = {},
   ) {
     this.kind = given.kind ?? 'fake';
     this.label = given.label ?? 'Fake';
     this.credential = given.credential ?? 'api_key';
     this.idle = given.idle ?? 'provider';
+    this.builds = given.builds ?? false;
   }
 
   sizeProblem(vcpu: number, memoryGB: number): string | undefined {
     return memoryGB === vcpu * 2
       ? undefined
       : `${this.label} has no ${String(vcpu)} vCPU / ${String(memoryGB)} GB size`;
-  }
-
-  unavailable(): string | undefined {
-    return this.missing;
   }
 
   /** The calls of one kind, in order, without its name. */
@@ -190,15 +188,19 @@ export class FakeProvider implements SandboxProvider {
         this.sandboxes.get(id)?.daemon.drop();
         this.sandboxes.delete(id);
       },
-      buildTemplate: async (asked) => {
-        await said('buildTemplate', asked.name);
-        await this.build(asked);
-        this.saved.add(asked.name);
-      },
-      deleteTemplate: async (name) => {
-        await said('deleteTemplate', name);
-        this.saved.delete(name);
-      },
+      ...(this.builds
+        ? {
+            buildTemplate: async (asked: TemplateBuild) => {
+              await said('buildTemplate', asked.name);
+              await this.build(asked);
+              this.saved.add(asked.name);
+            },
+            deleteTemplate: async (name: string) => {
+              await said('deleteTemplate', name);
+              this.saved.delete(name);
+            },
+          }
+        : {}),
       list: async (label, value) => {
         await said('list', `${label}=${value}`);
         return new Map(

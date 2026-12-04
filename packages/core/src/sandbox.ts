@@ -40,7 +40,10 @@ export type NewSandbox = {
   readonly provision: string;
   /** One of its own for each try: a provider that is asked twice with one makes one sandbox. */
   readonly key: string;
-  /** The provider's name for the template it is made from. Without it, the server's own. */
+  /**
+   * The provider's name for the template it is made from. Without it, what the provider makes
+   * sandboxes from itself: given always to a provider the engine builds templates at.
+   */
   readonly template?: string;
 };
 
@@ -126,11 +129,6 @@ export interface SandboxProvider {
   readonly idle: 'provider' | 'engine';
   /** What is wrong with a size it does not make. Undefined for one it does. */
   sizeProblem(vcpu: number, memoryGB: number): string | undefined;
-  /**
-   * Why no sandbox can be made from the server's own template: what the server was not set up
-   * with. Undefined when one can.
-   */
-  unavailable?(): string | undefined;
   /** Where a sandbox of it reaches a server that people reach at `url`, when that is elsewhere. */
   serverFor?(url: string): string;
   /** An account of it. `credential` is its API key, or null for a provider that has none. */

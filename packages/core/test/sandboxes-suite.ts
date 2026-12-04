@@ -296,10 +296,6 @@ export function sandboxesSuite(name: string, open: () => Promise<Store>): void {
         await expect(create({ wait: 121 })).rejects.toBeInstanceOf(InvalidSandbox);
         const nowhere = 'prv_00000000000000000000000000' as SandboxProviderId;
         await expect(create({ provider: nowhere })).rejects.toBeInstanceOf(ProviderNotFound);
-        provider.missing = 'Sandboxes at Fake are not set up on this server';
-        const unavailable = await create().catch((error: unknown) => error);
-        expect(unavailable).toBeInstanceOf(SandboxesUnavailable);
-        expect(unavailable).toMatchObject({ code: 'unavailable', message: provider.missing });
         expect(provider.calls).toEqual([]);
         expect(await machines.list()).toEqual([]);
         expect((await sandboxes.providers())[0]).toMatchObject({ id: account.id, sandboxes: 0 });
@@ -873,8 +869,18 @@ export function sandboxesSuite(name: string, open: () => Promise<Store>): void {
         }
       };
 
+      /** An account at a provider that builds templates, once its base is built. */
+      const withBuilder = async () => {
+        const made = await withAccount({ provider: new FakeProvider({ builds: true }) });
+        const [first] = await made.sandboxes.templates(made.account.id);
+        if (first === undefined) throw new Error('No base was built');
+        const base = await settled(made.sandboxes, made.account.id, first.id);
+        made.provider.calls.length = 0;
+        return { ...made, base };
+      };
+
       it('is built at the provider while the call that asked for it has answered, and a sandbox is made from it', async () => {
-        const { sandboxes, provider, account, create } = await withAccount();
+        const { sandboxes, provider, account, create, base } = await withBuilder();
         let go = (): void => {};
         provider.build = async (asked) => {
           expect(asked).toMatchObject({
@@ -898,6 +904,7 @@ export function sandboxesSuite(name: string, open: () => Promise<Store>): void {
           id: expect.stringMatching(/^tpl_/) as string,
           provider: account.id,
           name: 'with-jq',
+          base: false,
           script: 'sudo apt-get install -y jq\n',
           status: 'building',
           output: '',
@@ -919,23 +926,23 @@ export function sandboxesSuite(name: string, open: () => Promise<Store>): void {
           finishedAt: NOW,
         });
         const saved = `acentric-${added.id.replace('_', '-')}`;
-        expect(provider.calls.slice(1)).toEqual([
+        expect(provider.calls).toEqual([
           `buildTemplate ${saved}`,
           `list ${LABEL_TEMPLATE}=${added.id}`,
         ]);
-        expect(await sandboxes.templates(account.id)).toEqual([ready]);
+        expect(await sandboxes.templates(account.id)).toEqual([base, ready]);
 
         const made = await create({ template: added.id });
         expect(provider.sandboxes.get(made.providerSandboxId ?? '')?.asked.template).toBe(saved);
-        // The account's own sandboxes are made from the server's when none is said.
+        // From the account's base when none is said.
         const plain = await create();
-        expect(
-          provider.sandboxes.get(plain.providerSandboxId ?? '')?.asked.template,
-        ).toBeUndefined();
+        expect(provider.sandboxes.get(plain.providerSandboxId ?? '')?.asked.template).toBe(
+          `acentric-${base.id.replace('_', '-')}`,
+        );
       });
 
       it('is made from only once it is built, and a build that failed says why', async () => {
-        const { sandboxes, provider, account, create } = await withAccount();
+        const { sandboxes, provider, account, create } = await withBuilder();
         provider.build = async (asked) => {
           asked.output('E: no such package\n');
           throw new TemplateFailed('The script ended with 100');
@@ -964,7 +971,7 @@ export function sandboxesSuite(name: string, open: () => Promise<Store>): void {
       });
 
       it('is stopped when it is deleted while it builds, and deleted at the provider', async () => {
-        const { sandboxes, provider, account } = await withAccount();
+        const { sandboxes, provider, account, base } = await withBuilder();
         provider.build = (asked) =>
           new Promise((_resolve, reject) => {
             asked.signal.addEventListener('abort', () => {
@@ -978,18 +985,18 @@ export function sandboxesSuite(name: string, open: () => Promise<Store>): void {
         await sleep(5);
         await sandboxes.removeTemplate(account.id, added.id);
         const saved = `acentric-${added.id.replace('_', '-')}`;
-        expect(provider.calls.slice(1)).toEqual([
+        expect(provider.calls).toEqual([
           `buildTemplate ${saved}`,
           `list ${LABEL_TEMPLATE}=${added.id}`,
           `deleteTemplate ${saved}`,
         ]);
-        expect(await store.listSandboxTemplates()).toEqual([]);
+        expect((await store.listSandboxTemplates()).map((one) => one.id)).toEqual([base.id]);
         await expect(sandboxes.template(account.id, added.id)).rejects.toThrow(TemplateNotFound);
         await sandboxes.removeProvider(account.id);
       });
 
       it('that was building when the server stopped has failed, and what it left is deleted', async () => {
-        const { provider, account } = await withAccount();
+        const { provider, account } = await withBuilder();
         const id = 'tpl_01jd3m5kq8f4xv9t6w2rhb0c7n' as SandboxTemplateId;
         await store.addSandboxTemplate({
           id,
@@ -1024,14 +1031,114 @@ export function sandboxesSuite(name: string, open: () => Promise<Store>): void {
       });
 
       it('is not built by a server with no machine program to put in it', async () => {
-        const { sandboxes, provider, account } = await withAccount({
+        const { sandboxes, provider, account, create } = await withAccount({
+          provider: new FakeProvider({ builds: true }),
           options: { program: () => undefined },
         });
         await expect(
           sandboxes.addTemplate(account.id, { name: 'with-jq', script: 'true\n' }),
         ).rejects.toThrow(SandboxesUnavailable);
+        // Nor is the base, so no sandbox is made there.
+        await expect(create()).rejects.toThrow(SandboxesUnavailable);
         expect(provider.calls).toEqual(['whoami']);
         expect(await store.listSandboxTemplates()).toEqual([]);
+      });
+
+      it('is not built at a provider that builds none, whose sandboxes are made from what it has', async () => {
+        const { sandboxes, provider, account, create } = await withAccount();
+        await expect(
+          sandboxes.addTemplate(account.id, { name: 'with-jq', script: 'true\n' }),
+        ).rejects.toThrow(InvalidSandbox);
+        const made = await create();
+        expect(
+          provider.sandboxes.get(made.providerSandboxId ?? '')?.asked.template,
+        ).toBeUndefined();
+        expect(await store.listSandboxTemplates()).toEqual([]);
+      });
+    });
+
+    describe('the base of an account', () => {
+      const settledBase = async (sandboxes: Sandboxes, provider: SandboxProviderId) => {
+        for (;;) {
+          const base = (await sandboxes.templates(provider)).find((one) => one.base);
+          if (base !== undefined && base.status !== 'building') return base;
+          await sleep(2);
+        }
+      };
+
+      it('is built as the account is added, and a sandbox made without a template is made from it once it is ready', async () => {
+        const provider = new FakeProvider({ builds: true });
+        let go = (): void => {};
+        provider.build = async (asked) => {
+          expect(asked).toMatchObject({ label: 'base', script: '' });
+          await new Promise<void>((resolve) => {
+            go = resolve;
+          });
+        };
+        const { sandboxes, machines, account, create } = await withAccount({ provider });
+        const [building] = await sandboxes.templates(account.id);
+        expect(building).toMatchObject({
+          name: 'base',
+          base: true,
+          script: '',
+          status: 'building',
+        });
+        await expect(create()).rejects.toThrow(
+          "The account's base template is being built, which takes a few minutes: make the sandbox again once it is ready",
+        );
+        expect(await machines.list()).toEqual([]);
+        go();
+        const ready = await settledBase(sandboxes, account.id);
+        expect(ready).toMatchObject({ id: building?.id, status: 'ready' });
+        const made = await create();
+        expect(provider.sandboxes.get(made.providerSandboxId ?? '')?.asked.template).toBe(
+          `acentric-${ready.id.replace('_', '-')}`,
+        );
+      });
+
+      it('is built again when its build failed or it was deleted, as a sandbox is asked for', async () => {
+        const provider = new FakeProvider({ builds: true });
+        let fails = true;
+        provider.build = async () => {
+          if (fails) throw new TemplateFailed('Boat could not be reached');
+        };
+        const { sandboxes, account, create } = await withAccount({ provider });
+        const failed = await settledBase(sandboxes, account.id);
+        expect(failed).toMatchObject({ status: 'failed', error: 'Boat could not be reached' });
+        fails = false;
+        await expect(create()).rejects.toThrow(Conflict);
+        const again = await settledBase(sandboxes, account.id);
+        expect(again).toMatchObject({ status: 'ready' });
+        expect(again.id).not.toBe(failed.id);
+        expect(await sandboxes.templates(account.id)).toEqual([again]);
+
+        await sandboxes.removeTemplate(account.id, again.id);
+        await expect(create()).rejects.toThrow(Conflict);
+        const third = await settledBase(sandboxes, account.id);
+        expect(third.id).not.toBe(again.id);
+        const made = await create();
+        expect(provider.sandboxes.get(made.providerSandboxId ?? '')?.asked.template).toBe(
+          `acentric-${third.id.replace('_', '-')}`,
+        );
+      });
+
+      it('is deleted with its account, which a template of its own keeps', async () => {
+        const provider = new FakeProvider({ builds: true });
+        const { sandboxes, account } = await withAccount({ provider });
+        const base = await settledBase(sandboxes, account.id);
+        const other = await sandboxes.addTemplate(account.id, {
+          name: 'with-jq',
+          script: 'true\n',
+        });
+        await expect(sandboxes.removeProvider(account.id)).rejects.toThrow(
+          "Remove this account's sandboxes and templates first",
+        );
+        await sandboxes.removeTemplate(account.id, other.id);
+        provider.calls.length = 0;
+        await sandboxes.removeProvider(account.id);
+        expect(provider.calls).toEqual([`deleteTemplate acentric-${base.id.replace('_', '-')}`]);
+        expect(await store.listSandboxTemplates()).toEqual([]);
+        expect(await sandboxes.providers()).toEqual([]);
       });
     });
   });

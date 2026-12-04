@@ -18,7 +18,7 @@ import { fakeBoat } from './fake-boat.ts';
 import type { FakeBoat } from './fake-boat.ts';
 
 let api: FakeBoat;
-const provider = (template = 'acentric') => boat({ fetch: api.fetch, template });
+const provider = () => boat({ fetch: api.fetch });
 const account = (key = 'boat-key-1') => provider().account(key, { requestMs: 2000 });
 const sandbox: NewSandbox = {
   machine: 'mch_01jd3m5kq8f4xv9t6w2rhb0c7n',
@@ -29,6 +29,7 @@ const sandbox: NewSandbox = {
   labels: { 'acentric.machine': 'mch_01jd3m5kq8f4xv9t6w2rhb0c7n', 'acentric.provider': 'prv_1' },
   provision: '{"server":"https://engine.example","id":"mch_1","token":"t"}',
   key: 'mch_1-0011',
+  template: 'acentric-tpl-base',
 };
 
 beforeEach(() => {
@@ -61,13 +62,13 @@ describe('Boat, as a provider of sandboxes', () => {
     expect(one.serverFor).toBeUndefined();
   });
 
-  it('makes none on a server that was not told the template', () => {
-    expect(provider().unavailable?.()).toBeUndefined();
-    for (const without of [boat({ fetch: api.fetch }), provider(''), provider('  ')]) {
-      expect(without.unavailable?.()).toBe(
-        'Sandboxes at Boat are not set up on this server: it was started without ACENTRIC_BOAT_TEMPLATE',
-      );
-    }
+  it('makes none without a template of its account, and asks Boat nothing', async () => {
+    const { template: _none, ...bare } = sandbox;
+    await expect(account().create(bare)).rejects.toMatchObject({
+      name: 'ProviderFailed',
+      message: 'A sandbox at Boat is made from a template of its account',
+    });
+    expect(api.calls).toEqual([]);
   });
 
   it('says whose key it is, and that a key Boat refuses is refused', async () => {
@@ -89,7 +90,7 @@ describe('Boat, as a provider of sandboxes', () => {
     expect(made).toEqual({ id: 'sbx_1', state: 'starting', labels: sandbox.labels });
     const [call] = api.callsOf('POST', /^\/sandboxes$/);
     expect(call?.body).toEqual({
-      from: 'acentric',
+      from: 'acentric-tpl-base',
       type: 'default',
       name: 'acentric mch_01jd3m5kq8f4xv9t6w2rhb0c7n',
       ttlSeconds: 600,
@@ -210,10 +211,7 @@ describe('Boat, as a provider of sandboxes', () => {
   });
 
   it('says so when Boat cannot be reached', async () => {
-    const away = boat({
-      template: 'acentric',
-      fetch: () => Promise.reject(new TypeError('fetch failed')),
-    });
+    const away = boat({ fetch: () => Promise.reject(new TypeError('fetch failed')) });
     await expect(away.account('k', { requestMs: 100 }).whoami()).rejects.toMatchObject({
       name: 'ProviderFailed',
       status: 0,
@@ -411,7 +409,7 @@ describe('a template at Boat', () => {
     expect(api.sandboxes.size).toBe(0);
   });
 
-  it('makes a sandbox from a template in place of the server’s own, and deletes a template', async () => {
+  it('makes a sandbox from another template of the account, and deletes a template', async () => {
     await account().create({ ...sandbox, template: 'acentric-tpl-1' });
     expect(api.sandboxes.get('sbx_1')?.from).toBe('acentric-tpl-1');
 

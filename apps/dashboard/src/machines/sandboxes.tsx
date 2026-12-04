@@ -765,7 +765,7 @@ function CreateSandboxDialog({
   const [size, setSize] = useState(1);
   const [idle, setIdle] = useState(3600);
   const [name, setName] = useState('');
-  const ready = templates.filter((t) => t.status === 'ready');
+  const ready = templates.filter((t) => t.status === 'ready' && !t.base);
   const [template, setTemplate] = useState('');
   const from = ready.find((t) => t.id === template);
   const form = useId();
@@ -821,7 +821,7 @@ function CreateSandboxDialog({
                   disabled={create.isPending}
                   onChange={(e) => setTemplate(e.target.value)}
                 >
-                  <option value="">The engine's template</option>
+                  <option value="">Base</option>
                   {ready.map((t) => (
                     <option key={t.id} value={t.id}>
                       {safeText(t.name)}
@@ -890,8 +890,13 @@ function CreateSandboxDialog({
           ) : (
             <>
               Made in {displayText(provider.name)} from{' '}
-              {from === undefined ? "the engine's template" : displayText(from.name)}. It becomes a
-              machine actors can work on; a command sent while it is stopped wakes it.
+              {from !== undefined
+                ? displayText(from.name)
+                : provider.kind === 'boat'
+                  ? 'its base template'
+                  : "the engine's image"}
+              . It becomes a machine actors can work on; a command sent while it is stopped wakes
+              it.
             </>
           )}
         </p>

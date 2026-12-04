@@ -5,7 +5,9 @@
 // An account at a provider is added first, with its API key where the provider has keys: the
 // key is kept sealed. A sandbox is made from something that has the daemon in it. The
 // provider is given a file to put in the new sandbox, with what its daemon needs to enrol,
-// and the daemon enrols and connects when the sandbox starts.
+// and the daemon enrols and connects when the sandbox starts. At a provider the engine builds
+// templates at, an account is given a template of its own, `base`, as it is added: what its
+// sandboxes are made from unless another is chosen.
 //
 // A sandbox sleeps when it is idle: it is stopped, and its disk is kept. Each has an idle
 // time, and a moment that time runs out at, which is put off when a command starts, every
@@ -146,9 +148,18 @@ export type CreateSandbox = {
   readonly idleTimeoutSeconds?: number;
   /** Seconds the call waits for its daemon to connect. */
   readonly wait?: number;
-  /** A ready template of the account, that it is made from. Without it, the server's own. */
+  /**
+   * A ready template of the account, that it is made from. Without it, the account's base, at a
+   * provider the engine builds templates at; else what the provider makes sandboxes from.
+   */
   readonly template?: SandboxTemplateId;
 };
+
+const NO_LINUX_PROGRAM =
+  'This server hands out no machine program for Linux, which a template has put in';
+
+/** The name of the template an account is given as it is added: the machine program, and nothing else. */
+export const BASE_TEMPLATE = 'base';
 
 /** What the engine remembers of a sandbox between two looks at it. It is not kept across a restart. */
 type Kept = {
@@ -369,27 +380,53 @@ export class Sandboxes {
       createdAt: now,
     };
     await this.#store.addSandboxProvider(row);
+    // Its base, built while it is new. One that cannot be built yet is built when a sandbox asks for it.
+    if (this.#buildsTemplates(row) && this.#programForLinux()) {
+      try {
+        await this.#startBuild(row, { name: BASE_TEMPLATE, script: '' });
+      } catch (error) {
+        if (!this.#closed) this.#report(error);
+      }
+    }
     return Sandboxes.#view(row, []);
   }
 
-  /** Forgets an account and its key. Not while it has sandboxes or templates. */
+  /**
+   * Forgets an account and its key. Not while it has sandboxes, or templates besides its base:
+   * the base is deleted with it.
+   */
   async removeProvider(id: SandboxProviderId): Promise<void> {
-    const removed = await this.#store.removeSandboxProvider(id);
+    let removed = await this.#store.removeSandboxProvider(id);
+    if (removed === 'in_use') {
+      const templates = await this.#store.listSandboxTemplates(id);
+      const sandboxes = (await this.#store.listMachines()).some(
+        (machine) => machine.sandbox?.provider === id,
+      );
+      if (
+        !sandboxes &&
+        templates.length > 0 &&
+        templates.every((one) => one.name === BASE_TEMPLATE)
+      ) {
+        for (const base of templates) await this.removeTemplate(id, base.id);
+        removed = await this.#store.removeSandboxProvider(id);
+      }
+    }
     if (removed === 'missing') throw new ProviderNotFound(id);
     if (removed === 'in_use') {
       throw new Conflict("Remove this account's sandboxes and templates first");
     }
   }
 
-  // Templates: what an account's sandboxes can be made from, in place of the server's own. One
-  // is built in a sandbox of the account, by the provider: the script, then the machine
-  // program, and the disk saved. The build goes on after the call that asked for it.
+  // Templates: what an account's sandboxes can be made from. One is built in a sandbox of the
+  // account, by the provider: the script, then the machine program, and the disk saved. The
+  // build goes on after the call that asked for it. An account's base is one with no script.
 
   static #templateView(row: StoredSandboxTemplate): SandboxTemplate {
     return {
       id: row.id,
       provider: row.provider,
       name: row.name as SandboxTemplate['name'],
+      base: row.name === BASE_TEMPLATE,
       script: row.script,
       status: row.status,
       output: row.output,
@@ -424,19 +461,32 @@ export class Sandboxes {
     given: { readonly name: string; readonly script: string },
   ): Promise<SandboxTemplate> {
     const row = await this.#provider(providerId);
-    const { provider, account } = this.#account(row);
-    if (account.buildTemplate === undefined || account.deleteTemplate === undefined) {
-      throw new InvalidSandbox(`This server builds no templates at ${provider.label}`);
+    if (!this.#buildsTemplates(row)) {
+      throw new InvalidSandbox(`This server builds no templates at ${this.#kind(row.kind).label}`);
     }
-    // A program for some Linux: which one the builder needs is known once it is up.
-    if (
-      this.#program === undefined ||
-      (this.#program('linux-x64') === undefined && this.#program('linux-arm64') === undefined)
-    ) {
-      throw new SandboxesUnavailable(
-        'This server hands out no machine program for Linux, which a template has put in',
-      );
-    }
+    if (!this.#programForLinux()) throw new SandboxesUnavailable(NO_LINUX_PROGRAM);
+    return Sandboxes.#templateView(await this.#startBuild(row, given));
+  }
+
+  /** Whether the engine builds templates at the account's provider. */
+  #buildsTemplates(row: StoredSandboxProvider): boolean {
+    const { account } = this.#account(row);
+    return account.buildTemplate !== undefined && account.deleteTemplate !== undefined;
+  }
+
+  /** Whether there is a machine program for some Linux: which one a builder needs is known once it is up. */
+  #programForLinux(): boolean {
+    return (
+      this.#program !== undefined &&
+      (this.#program('linux-x64') !== undefined || this.#program('linux-arm64') !== undefined)
+    );
+  }
+
+  /** Stores a template as building, and builds it. */
+  async #startBuild(
+    row: StoredSandboxProvider,
+    given: { readonly name: string; readonly script: string },
+  ): Promise<StoredSandboxTemplate> {
     const now = this.#now();
     const id = this.#templateId(now);
     const stored: StoredSandboxTemplate = {
@@ -462,7 +512,7 @@ export class Sandboxes {
         this.#building.delete(id);
       });
     this.#building.set(id, { stop, done });
-    return Sandboxes.#templateView(stored);
+    return stored;
   }
 
   /** Builds a template, and writes down how it ended. */
@@ -563,6 +613,31 @@ export class Sandboxes {
         if (!this.#closed) this.#report(error);
       }
     }
+  }
+
+  /**
+   * What the account's base is saved as at its provider. While it is building, or when it is
+   * not there or failed, a sandbox cannot be made from it yet: one that is not there or failed
+   * is built again, and the call is refused with what to do.
+   */
+  async #base(row: StoredSandboxProvider): Promise<string> {
+    const found = (await this.#store.listSandboxTemplates(row.id)).find(
+      (one) => one.name === BASE_TEMPLATE,
+    );
+    if (found?.status === 'ready') return found.saved;
+    if (found?.status !== 'building') {
+      if (!this.#programForLinux()) throw new SandboxesUnavailable(NO_LINUX_PROGRAM);
+      if (found !== undefined) await this.removeTemplate(row.id, found.id);
+      try {
+        await this.#startBuild(row, { name: BASE_TEMPLATE, script: '' });
+      } catch (error) {
+        // Asked for twice at once: the other call is building it.
+        if (!(error instanceof NameTaken)) throw error;
+      }
+    }
+    throw new Conflict(
+      `The account's ${BASE_TEMPLATE} template is being built, which takes a few minutes: make the sandbox again once it is ready`,
+    );
   }
 
   /**
@@ -675,8 +750,7 @@ export class Sandboxes {
     }
     let template: string | undefined;
     if (given.template === undefined) {
-      const unavailable = provider.unavailable?.();
-      if (unavailable !== undefined) throw new SandboxesUnavailable(unavailable);
+      if (this.#buildsTemplates(row)) template = await this.#base(row);
     } else {
       const chosen = await this.#templateOf(row.id, given.template);
       if (chosen.status !== 'ready') {
