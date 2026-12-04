@@ -3,6 +3,25 @@
 What changed in each version, for the people who run a server. What a version promises is in
 [versions.md](docs/self-hosting/versions.md).
 
+## 0.31.1
+
+**Upgrading from 0.31.0.** Take this version's image, or take it from the dashboard where an
+updater runs. The database is not changed, and nothing is deployed again. Then have each machine
+take the new machine program: `acentric machines update --all`, or Update daemon in the
+dashboard. A sandbox that is not connecting since it was started again needs `~/.acentric/lock`
+removed and its service started (`sudo systemctl reset-failed acentric-machine` and
+`sudo systemctl start acentric-machine`) before it can be updated. A sandbox keeps the service
+it was made with: only one made from a base template built by this version has the new one.
+Delete the base, and it is built again.
+
+- **Fixed:** a sandbox at Boat that was stopped and started again on another host no longer
+  stays offline. The machine program held its folder by the process ID it wrote in
+  `~/.acentric/lock`, and on the new boot another program could have that ID. It now holds the
+  folder with the system's lock on that file, which ends with the process. A second machine
+  program on the same folder is still refused.
+- **Changed:** a sandbox's service never stops starting the machine program again after it
+  fails (`StartLimitIntervalSec=0`), in the Boat template and in `deploy/sandbox`.
+
 ## 0.31.0
 
 **Upgrading from 0.30.** Take this version's image, or take it from the dashboard where an
