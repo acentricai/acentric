@@ -27,6 +27,25 @@ pub fn alive(pid: i32) -> bool {
     sent == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
+/// Takes the system's lock on an open file, without waiting: false when another holds it. The
+/// system lets it go when the file is closed, and so when the process ends however it ends: a
+/// lock is never left behind by a process that is gone, nor taken over by one that has its ID.
+pub fn try_lock(file: &std::fs::File) -> io::Result<bool> {
+    use std::os::fd::AsRawFd;
+    loop {
+        // SAFETY: the descriptor is the file's own, and open for as long as the call.
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            return Ok(true);
+        }
+        let error = io::Error::last_os_error();
+        match error.raw_os_error() {
+            Some(libc::EINTR) => continue,
+            Some(libc::EWOULDBLOCK) => return Ok(false),
+            _ => return Err(error),
+        }
+    }
+}
+
 /// Sends a signal to a process group, by the ID of the process that leads it.
 pub fn signal_group(pid: i32, signal: i32) {
     // SAFETY: a negative ID names the group. One that is gone is no error worth telling.

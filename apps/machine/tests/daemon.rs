@@ -689,3 +689,82 @@ fn a_daemon_takes_the_engines_build_when_asked_and_becomes_it() {
         std::fs::read_to_string(&log).is_ok_and(|text| text == "went on\n")
     });
 }
+
+#[test]
+fn a_lock_left_behind_holds_nothing_and_a_daemon_that_runs_is_still_the_only_one() {
+    let machine = Machine::new("lock");
+    let mut engine = Engine::start();
+    assert!(machine.enrol(&engine, TOKEN).status.success());
+    let lock = machine.dir().join("lock");
+    let refused = |output: &Output| {
+        String::from_utf8_lossy(&output.stderr).contains("A daemon runs on this folder already")
+    };
+
+    // As a sandbox has it once it was stopped and started again on another host: its lock names
+    // a process ID that is now another program's, here this test's own.
+    std::fs::write(&lock, std::process::id().to_string()).unwrap();
+    let mut first = Running(
+        machine
+            .command(Path::new(PROGRAM), &["connect"])
+            .spawn()
+            .unwrap(),
+    );
+    let (mut socket, _) = engine.connected();
+    assert_eq!(
+        std::fs::read_to_string(&lock).unwrap(),
+        first.0.id().to_string()
+    );
+    // A second daemon is refused while the first runs, and told which it is.
+    let second = machine
+        .command(Path::new(PROGRAM), &["connect"])
+        .output()
+        .unwrap();
+    assert!(refused(&second));
+    assert!(
+        String::from_utf8_lossy(&second.stderr).contains(&format!("as process {}", first.0.id()))
+    );
+
+    // A daemon that is killed leaves its ID in the lock, and a command running on: neither
+    // holds the folder.
+    engine.ask(
+        &mut socket,
+        "run",
+        json!({ "actor": "act_1", "task": "b1", "command": "sleep 5", "cwd": "~" }),
+    );
+    let _ = first.0.kill();
+    let _ = first.0.wait();
+    drop(socket);
+    assert_eq!(
+        std::fs::read_to_string(&lock).unwrap(),
+        first.0.id().to_string()
+    );
+    let mut again = Running(
+        machine
+            .command(Path::new(PROGRAM), &["connect"])
+            .spawn()
+            .unwrap(),
+    );
+    let (_socket, hello) = engine.connected();
+    assert_eq!(hello["running"].as_array().map(Vec::len), Some(1));
+    assert!(refused(
+        &machine
+            .command(Path::new(PROGRAM), &["connect"])
+            .output()
+            .unwrap()
+    ));
+    assert_eq!(again.stop(), Some(0));
+
+    // A lock that names a process that is no more, or nothing it can read, holds nothing.
+    let mut gone = Command::new("true").spawn().unwrap();
+    gone.wait().unwrap();
+    for left in [gone.id().to_string(), "not a process".to_string()] {
+        std::fs::write(&lock, left).unwrap();
+        let _daemon = Running(
+            machine
+                .command(Path::new(PROGRAM), &["connect"])
+                .spawn()
+                .unwrap(),
+        );
+        let _connected = engine.connected();
+    }
+}
