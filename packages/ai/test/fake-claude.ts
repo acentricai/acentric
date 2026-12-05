@@ -277,7 +277,8 @@ export function memoryLogs(): SessionLogs & {
 /**
  * A stand-in `claude` program, in a folder of its own, and that folder. It is signed in once a
  * `signed-in` file is in its home: `auth login` takes the code `good-code`, and asks again for
- * any other.
+ * any other. Run with `-p`, it notes the run in `renewals`, and renews the sign-in: its token
+ * then ends eight hours on, unless a `cannot-renew` file is in its home.
  */
 export function fakeProgram(): { readonly binary: string; readonly dir: string } {
   const dir = mkdtempSync(join(tmpdir(), 'fake-claude-'));
@@ -293,6 +294,12 @@ case "$1 $2" in
       echo '{"loggedIn": false}'
     fi ;;
   "auth logout") rm -f "$CLAUDE_CONFIG_DIR/signed-in"; echo "Signed out" ;;
+  "-p "*)
+    echo run >> "$CLAUDE_CONFIG_DIR/renewals"
+    if [ ! -f "$CLAUDE_CONFIG_DIR/cannot-renew" ]; then
+      printf '{"claudeAiOauth":{"expiresAt":%s}}' "$(( $(date +%s) * 1000 + 28800000 ))" > "$CLAUDE_CONFIG_DIR/.credentials.json"
+    fi
+    echo ok ;;
   "auth login")
     echo "Opening browser to sign in..."
     echo "If the browser didn't open, visit:"
