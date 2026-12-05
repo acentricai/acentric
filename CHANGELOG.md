@@ -3,6 +3,26 @@
 What changed in each version, for the people who run a server. What a version promises is in
 [versions.md](docs/self-hosting/versions.md).
 
+## 0.32.0
+
+**Upgrading from 0.31.** Take this version's image, or take it from the dashboard where an
+updater runs. The database is not changed, nothing is deployed again, and the machine program
+is the same as 0.31.1's. A server with the Claude provider runs Claude Code once in a while to
+renew an account's sign-in: one short answer of the smallest model, on the account's plan.
+
+- **Fixed:** an actor on the `claude` provider no longer fails its turn when the account's
+  access token ends partway through it. Claude Code's live process kept the token it read, and
+  the API refused it with 401 once it ended. A call refused for its token is now made once more,
+  in the same call, on a new process resumed where the session was. If the account's folder
+  still holds the token that was refused, Claude Code renews it first.
+- **Changed:** before each call on the `claude` provider, an account's token within four minutes
+  of its end is renewed, one renewal per account at a time. A session whose process started on
+  an older token than the account has now is started again.
+- **Changed:** a call that is refused again on a new process, with a token that has not ended,
+  reads as signed out, and the account says so until it is signed in again. When the token
+  could not be renewed and Claude Code says it is signed in, the call fails as one to try again,
+  as before.
+
 ## 0.31.1
 
 **Upgrading from 0.31.0.** Take this version's image, or take it from the dashboard where an
