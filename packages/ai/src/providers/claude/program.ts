@@ -1,10 +1,11 @@
 // Claude Code, the program, run for an account: each account has a folder of its own, which
 // Claude Code is given as its home and its config. Claude Code keeps the account's sign-in
-// there, and renews it; nothing here reads what it keeps.
+// there, and renews it. Of what it keeps, only when the sign-in's access token ends is read
+// here, never the tokens.
 
 import { spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -33,6 +34,8 @@ export class ProgramFailed extends Error {
 
 /** How long Claude Code is given to answer. */
 const ANSWER_MS = 30_000;
+/** How long Claude Code is given to renew a sign-in: it makes one short call of the model. */
+const RENEW_MS = 90_000;
 
 /** What of the server's environment Claude Code is run with. No key or address of Anthropic's. */
 const PASSED = ['PATH', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'TZ'];
@@ -111,7 +114,11 @@ export function lastLines(text: string): string {
 }
 
 /** Runs Claude Code to its end, and gives what it printed. */
-async function finished(child: ChildProcessWithoutNullStreams, what: string): Promise<string> {
+async function finished(
+  child: ChildProcessWithoutNullStreams,
+  what: string,
+  ms = ANSWER_MS,
+): Promise<string> {
   child.stdin.end();
   let output = '';
   child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
@@ -120,7 +127,7 @@ async function finished(child: ChildProcessWithoutNullStreams, what: string): Pr
     const timer = setTimeout(() => {
       child.kill('SIGTERM');
       reject(new ProgramFailed(`Claude Code did not ${what}`));
-    }, ANSWER_MS);
+    }, ms);
     timer.unref();
     child.once('error', (error) => {
       clearTimeout(timer);
@@ -153,6 +160,37 @@ export async function status(program: Program, home: string): Promise<Status> {
     ...(typeof said.email === 'string' ? { email: said.email } : {}),
     ...(typeof said.subscriptionType === 'string' ? { plan: said.subscriptionType } : {}),
   };
+}
+
+/**
+ * When the access token of an account's sign-in ends, as Claude Code keeps it in the account's
+ * folder (on Linux; on macOS it is in the keychain, and this is not known).
+ */
+export function expiresAtOf(program: Program, home: string): number | undefined {
+  try {
+    const kept = JSON.parse(
+      readFileSync(join(folderOf(program, home), '.credentials.json'), 'utf8'),
+    ) as { claudeAiOauth?: { expiresAt?: unknown } } | null;
+    const at = kept?.claudeAiOauth?.expiresAt;
+    return typeof at === 'number' && Number.isFinite(at) ? at : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Has Claude Code renew an account's sign-in: it is run once, for one short answer of the
+ * smallest model, and renews an access token that is about to end (within five minutes) or
+ * has ended before it makes the call. Claude Code renews under a lock of the account's folder,
+ * and takes a token another process renewed meanwhile, so that two never renew with the same
+ * refresh token. Whether it renewed is for the caller to read, with `expiresAtOf`.
+ */
+export async function renew(program: Program, home: string): Promise<void> {
+  await finished(
+    run(program, home, ['-p', 'Reply with just: ok', '--model', 'haiku']),
+    'renew its sign-in',
+    RENEW_MS,
+  );
 }
 
 /** Signs an account's Claude Code out, and removes its folder. */

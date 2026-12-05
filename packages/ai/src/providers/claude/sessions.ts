@@ -26,6 +26,13 @@
 //
 // Each session is a process of Claude Code's, which holds some hundreds of megabytes. One that
 // has nothing to do for a while is stopped, and only so many are kept at once.
+//
+// A process holds the account's access token it read, which lasts some hours. Claude Code is to
+// renew it, and a live process may not: it goes on with the token it has until the API refuses
+// it. So the token is watched from here, as Claude Code keeps it in the account's folder. One
+// about to end is renewed before a call, and a session whose process was started on another
+// token is started again. A call the API refuses for its token is made once more, on a new
+// process, with the token renewed first if it is still the one refused.
 
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -47,7 +54,7 @@ import { ModelFailure } from '../../failure.ts';
 import type { FailureKind } from '../../failure.ts';
 import type { SessionLog } from '../../provider.ts';
 import type { ModelAnswer, ModelStep } from '../../runner.ts';
-import { ensureHome, envOf, folderOf, status } from './program.ts';
+import { ensureHome, envOf, expiresAtOf, folderOf, renew, status } from './program.ts';
 import type { Program } from './program.ts';
 import type {
   ClaudeSdk,
@@ -106,6 +113,17 @@ Your calls are made through Claude Code. It puts a section headed "# Environment
 const COMPACTION_MARGIN = 30_000;
 /** The smallest window Claude Code takes. A smaller one is taken as this. */
 const SMALLEST_WINDOW = 100_000;
+
+/**
+ * How long before its access token ends a sign-in is renewed. Within Claude Code's own five
+ * minutes, in which the run that renews it does renew it.
+ */
+const RENEW_BEFORE_MS = 4 * 60 * 1000;
+/** How long after a renewal that did not renew the sign-in another is not tried. */
+const RENEW_HOLD_OFF_MS = 60 * 1000;
+/** What Claude Code says when the API refused the access token it sent. */
+const REFUSED_TOKEN =
+  /\b401\b|OAuth (?:access )?token (?:has expired|is invalid|has been revoked)|invalid bearer token/i;
 
 /** Anthropic's stop reasons, as every provider's are said. */
 const STOP_REASONS: { readonly [reason: string]: StopReason } = {
@@ -174,11 +192,25 @@ function failure(message: string, kind: FailureKind, retryAfterMs?: number): Mod
   });
 }
 
+/** The API refused the access token a session's process held: when it ends, if it is known. */
+class TokenRefused extends Error {
+  readonly failure: ModelFailure;
+  readonly held: number | undefined;
+
+  constructor(refused: ModelFailure, held: number | undefined) {
+    super(refused.message);
+    this.failure = refused;
+    this.held = held;
+  }
+}
+
 /** A conversation's open session: its Claude Code process, and where it is in the conversation. */
 class Session {
   readonly key: string;
   readonly sessionId: string;
   readonly home: string;
+  /** When the account's access token ended as the process was started, if it is known. */
+  readonly token: number | undefined;
   readonly input = new Inbox();
   readonly abort = new AbortController();
   /** How many of the engine's messages the session has, its last answer included. */
@@ -209,10 +241,11 @@ class Session {
   #limited: number | undefined;
   #stderr: string[] = [];
 
-  constructor(key: string, sessionId: string, home: string) {
+  constructor(key: string, sessionId: string, home: string, token: number | undefined) {
     this.key = key;
     this.sessionId = sessionId;
     this.home = home;
+    this.token = token;
   }
 
   /** The last of what Claude Code wrote to its error output. */
@@ -359,6 +392,9 @@ class Session {
   failureOf(text: string): ModelFailure {
     const said =
       text.trim() === '' ? (this.#stderr.at(-1)?.trim() ?? 'Claude Code failed') : text.trim();
+    if (REFUSED_TOKEN.test(said)) {
+      return failure(`Claude Code's access token was refused: ${said}`, 'auth');
+    }
     if (/not logged in|\/login|invalid api key|oauth|authenticat/i.test(said)) {
       return failure(`Claude Code is not signed in: ${said}`, 'auth');
     }
@@ -551,6 +587,10 @@ export type SessionsOptions = {
 export class ClaudeSessions {
   readonly #options: SessionsOptions;
   readonly #live = new Map<string, Session>();
+  /** The renewal of each account's sign-in under way, by its folder: one at a time. */
+  readonly #renewing = new Map<string, Promise<void>>();
+  /** Until when a renewal is not tried again, by the account's folder, after one did not renew. */
+  readonly #heldOff = new Map<string, number>();
   #closed = false;
 
   constructor(options: SessionsOptions) {
@@ -573,7 +613,11 @@ export class ClaudeSessions {
     this.#close(conversation);
   }
 
-  /** One call of the model, on the conversation's session. */
+  /**
+   * One call of the model, on the conversation's session. When the API refuses the access token
+   * the session's process held, the call is made once more on a new process, which reads the
+   * account's token as it is then: renewed first, if it is still the one refused.
+   */
   async run(
     step: ModelStep,
     home: string,
@@ -587,19 +631,112 @@ export class ClaudeSessions {
         'invalid_request',
       );
     }
+    let refused: TokenRefused;
+    try {
+      return await this.#call(conversation, step, home, log, signal, await this.#current(home));
+    } catch (error) {
+      if (!(error instanceof TokenRefused)) throw error;
+      refused = error;
+    }
+    if (signal.aborted) throw failure('The call was cancelled', 'other');
+    const token = await this.#renew(home, refused.held);
+    try {
+      return await this.#call(conversation, step, home, log, signal, token);
+    } catch (error) {
+      if (!(error instanceof TokenRefused)) throw error;
+      // Refused again, on a process that read a token that has not ended: the sign-in has.
+      if (token !== undefined && token > Date.now()) {
+        throw failure(
+          `Claude Code's sign-in was refused on a new process, with a token that has not ended: ${error.failure.message}`,
+          'auth',
+        );
+      }
+      throw await this.#signedOut(error.failure, home);
+    }
+  }
+
+  /**
+   * When the account's access token ends, if it is known: renewed first when it is about to.
+   */
+  async #current(home: string): Promise<number | undefined> {
+    const at = expiresAtOf(this.#options.program, home);
+    if (at === undefined || at - Date.now() > RENEW_BEFORE_MS) return at;
+    return this.#renew(home, at);
+  }
+
+  /**
+   * Renews the account's sign-in, unless its token is no longer `held` and has a while to go:
+   * renewed meanwhile, by another call or by Claude Code itself. One renewal of an account runs
+   * at a time, and one that waited for another looks again. Gives when the token ends now.
+   */
+  #renew(home: string, held: number | undefined): Promise<number | undefined> {
+    const { program, report } = this.#options;
+    const renewed = (this.#renewing.get(home) ?? Promise.resolve()).then(async () => {
+      const now = expiresAtOf(program, home);
+      // Not kept in the account's folder: a new process is all there is to try.
+      if (now === undefined) return undefined;
+      if (now !== held && now - Date.now() > RENEW_BEFORE_MS) return now;
+      if (Date.now() < (this.#heldOff.get(home) ?? 0)) return now;
+      try {
+        await renew(program, home);
+      } catch (error) {
+        report(
+          `Claude Code could not be run to renew the sign-in of the account ${home}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      const after = expiresAtOf(program, home);
+      if (after !== undefined && after !== now && after - Date.now() > RENEW_BEFORE_MS) {
+        this.#heldOff.delete(home);
+        report(
+          `Renewed the Claude sign-in of the account ${home}: its token ends at ${new Date(after).toISOString()}`,
+        );
+      } else {
+        this.#heldOff.set(home, Date.now() + RENEW_HOLD_OFF_MS);
+        report(
+          `Claude Code was run to renew the sign-in of the account ${home}, and its token still ends at ${after === undefined ? 'a time not known' : new Date(after).toISOString()}`,
+        );
+      }
+      return after;
+    });
+    const done = renewed.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.#renewing.set(home, done);
+    void done.then(() => {
+      if (this.#renewing.get(home) === done) this.#renewing.delete(home);
+    });
+    return renewed;
+  }
+
+  /**
+   * One call of the model, on the conversation's session as it is, or on a new one: a session
+   * whose process was started on another token than `token` is started again.
+   */
+  async #call(
+    conversation: string,
+    step: ModelStep,
+    home: string,
+    log: SessionLog,
+    signal: AbortSignal,
+    token: number | undefined,
+  ): Promise<ModelAnswer> {
     const { messages } = step;
     const key = keyOf(step, home);
     let session = this.#live.get(conversation);
     if (
       session !== undefined &&
-      (session.key !== key || session.failure !== undefined || !holds(session, messages))
+      (session.key !== key ||
+        session.failure !== undefined ||
+        session.token !== token ||
+        !holds(session, messages))
     ) {
       this.#close(conversation);
       session = undefined;
     }
     let tail: readonly Message[];
     if (session === undefined) {
-      ({ session, tail } = await this.#start(conversation, step, key, home, log));
+      ({ session, tail } = await this.#start(conversation, step, key, home, log, token));
     } else {
       tail = messages.slice(session.known);
     }
@@ -622,8 +759,10 @@ export class ClaudeSessions {
       }
       // A session stopped halfway is not gone on with: the next call resumes it, put back.
       this.#close(conversation);
-      if (error instanceof ModelFailure && error.kind === 'auth')
+      if (error instanceof ModelFailure && error.kind === 'auth') {
+        if (REFUSED_TOKEN.test(error.message)) throw new TokenRefused(error, session.token);
         throw await this.#signedOut(error, home);
+      }
       throw error;
     }
     session.inCall = false;
@@ -693,6 +832,7 @@ export class ClaudeSessions {
     key: string,
     home: string,
     log: SessionLog,
+    token: number | undefined,
   ): Promise<{ session: Session; tail: readonly Message[] }> {
     const { messages } = step;
     const last = messages.findLastIndex((message) => message.role === 'assistant');
@@ -780,7 +920,7 @@ export class ClaudeSessions {
     }
 
     this.#makeRoom();
-    const session = new Session(key, sessionId, home);
+    const session = new Session(key, sessionId, home, token);
     session.lastAnswer = rewind === undefined ? undefined : messages[last]?.id;
     const tools = step.tools.filter((tool): tool is FunctionTool => tool.type === 'function');
     const server = new ToolServer(SERVER, tools, ({ toolUseId }) => {

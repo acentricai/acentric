@@ -2,7 +2,7 @@
 // each conversation, the engine's tools handed over and their results handed back, sessions
 // stopped and resumed where the engine's conversation is, and how failures read.
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -391,7 +391,12 @@ describe('a failed call of the Claude provider', () => {
   });
 
   it('reads as a failure to try again when Claude Code was refused, though it is signed in', async () => {
-    const { run, dir } = setup([{ fail: 'OAuth token has expired' }, text('Hello.')]);
+    const { run, dir } = setup([
+      {
+        fail: 'Failed to authenticate. API Error: 403 OAuth authentication is currently not allowed for this organization.',
+      },
+      text('Hello.'),
+    ]);
     signIn(dir);
     await expect(run([said('Hi')])).rejects.toMatchObject({
       kind: 'provider_error',
@@ -424,5 +429,135 @@ describe('a failed call of the Claude provider', () => {
     const waiting = runner.run(step([said('Hi'), first.message, said('Go on')]), controller.signal);
     controller.abort();
     await expect(waiting).rejects.toBeInstanceOf(ModelFailure);
+  });
+});
+
+describe("the access token of a Claude account's sign-in", () => {
+  const EXPIRED =
+    'Failed to authenticate. API Error: 401 OAuth access token has expired. Re-authenticate to continue.';
+  const folder = (dir: string): string => join(dir, 'accounts', 'acct-1');
+  const signIn = (dir: string, cannotRenew = false): void => {
+    mkdirSync(folder(dir), { recursive: true });
+    writeFileSync(join(folder(dir), 'signed-in'), '');
+    if (cannotRenew) writeFileSync(join(folder(dir), 'cannot-renew'), '');
+  };
+  /** Keeps a token that ends at `at`, as Claude Code keeps it. */
+  const token = (dir: string, at: number): void => {
+    writeFileSync(
+      join(folder(dir), '.credentials.json'),
+      JSON.stringify({ claudeAiOauth: { accessToken: 'at', refreshToken: 'rt', expiresAt: at } }),
+    );
+  };
+  const endsAt = (dir: string): unknown =>
+    (
+      JSON.parse(readFileSync(join(folder(dir), '.credentials.json'), 'utf8')) as {
+        claudeAiOauth: { expiresAt: unknown };
+      }
+    ).claudeAiOauth.expiresAt;
+  const renewals = (dir: string): number => {
+    const file = join(folder(dir), 'renewals');
+    return existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').length : 0;
+  };
+  const HOUR = 60 * 60 * 1000;
+
+  it('makes a call the API refused it for once more, on a new process resumed where the session was', async () => {
+    const { run, sdk, dir } = setup([call('t1'), { fail: EXPIRED }, text('It shipped.')]);
+    signIn(dir);
+    const first = await run([said('Where is order 7?')]);
+    const second = await run([
+      said('Where is order 7?'),
+      first.message,
+      result('t1', 'Order 7: shipped.'),
+    ]);
+    expect(textOf(second)).toBe('It shipped.');
+    expect(sdk.sessions).toHaveLength(2);
+    expect(sdk.sessions[0]?.stopped).toBe(true);
+    const resumed = sdk.sessions[1];
+    expect(resumed?.options['resume']).toBe(sdk.sessions[0]?.options['sessionId']);
+    expect(resumed?.resumedWith?.at(-1)).toMatchObject({
+      type: 'user',
+      parentUuid: first.message.id,
+      message: { content: [{ type: 'tool_result', tool_use_id: 't1' }] },
+    });
+    // No token kept in the account's folder (as on macOS): nothing to renew from here.
+    expect(renewals(dir)).toBe(0);
+  });
+
+  it('renews the sign-in first when the token refused is still the one the account has', async () => {
+    const { run, sdk, dir, reports } = setup([text('Hi.'), { fail: EXPIRED }, text('Hello.')]);
+    signIn(dir);
+    const held = Date.now() + 7 * HOUR;
+    token(dir, held);
+    const first = await run([said('Hi')]);
+    const second = await run([said('Hi'), first.message, said('Again')]);
+    expect(textOf(second)).toBe('Hello.');
+    expect(renewals(dir)).toBe(1);
+    expect(endsAt(dir)).toBeGreaterThan(held);
+    expect(sdk.sessions).toHaveLength(2);
+    expect(sdk.sessions[1]?.options['resume']).toBe(sdk.sessions[0]?.options['sessionId']);
+    expect(
+      reports.some((line) => line.startsWith('Renewed the Claude sign-in of the account acct-1')),
+    ).toBe(true);
+    // Nothing of the token is said.
+    expect(reports.join('\n')).not.toMatch(/"at"|"rt"/);
+  });
+
+  it('reads as signed out when the new process is refused too, with a token that has not ended', async () => {
+    const { run, dir } = setup([text('Hi.'), { fail: EXPIRED }, { fail: EXPIRED }]);
+    signIn(dir);
+    token(dir, Date.now() + 7 * HOUR);
+    const first = await run([said('Hi')]);
+    await expect(run([said('Hi'), first.message, said('Again')])).rejects.toMatchObject({
+      kind: 'auth',
+      provider: 'claude',
+    });
+    expect(renewals(dir)).toBe(1);
+  });
+
+  it('reads as a failure to try again when the sign-in could not be renewed, though Claude Code is signed in', async () => {
+    const { run, dir } = setup([{ fail: EXPIRED }, { fail: EXPIRED }]);
+    signIn(dir, true);
+    token(dir, Date.now() - 60_000);
+    await expect(run([said('Hi')])).rejects.toMatchObject({
+      kind: 'provider_error',
+      retryable: true,
+    });
+    // Tried once before the call; not again so soon after it did not renew.
+    expect(renewals(dir)).toBe(1);
+  });
+
+  it('renews a token about to end before the call, once for calls that come at once', async () => {
+    const { runner, step, signal, sdk, dir } = setup([text('A.'), text('B.'), text('C.')]);
+    signIn(dir);
+    token(dir, Date.now() + 60_000);
+    const [first] = await Promise.all([
+      runner.run(step([said('Hi')], { session: 'act_1' }), signal),
+      runner.run(step([said('Hi')], { session: 'act_2' }), signal),
+    ]);
+    expect(renewals(dir)).toBe(1);
+    expect(endsAt(dir)).toBeGreaterThan(Date.now() + 7 * HOUR);
+    // A token that has a while to go: the session goes on.
+    if (first === undefined) throw new Error('No answer');
+    await runner.run(
+      step([said('Hi'), first.message, said('Again')], { session: 'act_1' }),
+      signal,
+    );
+    expect(sdk.sessions).toHaveLength(2);
+    expect(renewals(dir)).toBe(1);
+  });
+
+  it('starts a session again when its process was started on another token than the account has', async () => {
+    const { run, sdk, dir } = setup([text('One.'), text('Two.')]);
+    signIn(dir);
+    token(dir, Date.now() + 7 * HOUR);
+    const first = await run([said('Hi')]);
+    // Renewed by another process meanwhile.
+    token(dir, Date.now() + 8 * HOUR);
+    const second = await run([said('Hi'), first.message, said('Again')]);
+    expect(textOf(second)).toBe('Two.');
+    expect(sdk.sessions).toHaveLength(2);
+    expect(sdk.sessions[0]?.stopped).toBe(true);
+    expect(sdk.sessions[1]?.options['resume']).toBe(sdk.sessions[0]?.options['sessionId']);
+    expect(renewals(dir)).toBe(0);
   });
 });
